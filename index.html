@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --tinta:#12303a; --fundo:#eef1f0; --verde:#0b6b4d; --verdec:#d8f3e9; --laranja:#ff8a1f; --linha:#dbe2e0; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; display:flex; flex-direction:column; font:14px/1.35 Manrope, system-ui, "Segoe UI", sans-serif; color:var(--tinta); background:var(--fundo); }
+  header { flex:none; display:flex; align-items:center; gap:14px; padding:7px 14px; background:var(--tinta); color:#fff; flex-wrap:wrap; }
+  header h1 { font-size:17px; font-weight:800; margin:0 6px 0 0; letter-spacing:-.01em; }
+  .abas { display:flex; background:rgba(255,255,255,.12); border-radius:10px; padding:3px; }
+  .abas button { border:0; background:transparent; color:#cfe0e0; padding:5px 12px; border-radius:8px; font:inherit; font-weight:600; cursor:pointer; }
+  .abas button.on { background:#fff; color:var(--tinta); }
+  .nova { border:0; background:var(--laranja); color:#1c2427; border-radius:8px; padding:7px 14px; font-weight:800; }
+  select, input[type=text], textarea { font:inherit; padding:7px 10px; border:1px solid var(--linha); border-radius:8px; background:#fff; color:var(--tinta); }
+  header select { border:0; }
+  button { font:inherit; cursor:pointer; }
+  :focus-visible { outline:3px solid var(--laranja); outline-offset:1px; }
+  .contadores { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  .contadores div { background:rgba(255,255,255,.12); padding:5px 12px; border-radius:8px; font-size:12px; }
+  .contadores b { font-size:16px; margin-right:3px; }
+  #tela { flex:1; min-height:0; padding:8px 12px; overflow:auto; }
+  #tela.geral { display:flex; flex-direction:column; overflow:hidden; }
+
+  /* Geral: cabeçalho + lista fina, tudo na tela */
+  #cabg { flex:none; display:grid; gap:0 10px; margin-bottom:3px; font-size:var(--fs,12px); }
+  .th, .lin { display:grid; grid-template-columns:2.4em minmax(0,1fr) 8.4em 5.2em 5.2em; align-items:center; gap:6px; padding:0 8px; min-width:0; }
+  .th > span, .lin > span { min-width:0; overflow:hidden; }
+  .th { font-size:.8em; font-weight:800; color:#5c6e6a; text-transform:uppercase; letter-spacing:.03em; }
+  .th span:nth-child(n+4) { text-align:center; }
+  #grade { flex:1; min-height:0; display:grid; grid-auto-flow:column; gap:2px 10px; align-content:start; font-size:var(--fs,12px); }
+  .lin { background:#fff; border-radius:6px; cursor:pointer; }
+  .lin:hover { background:#f1f6f4; }
+  .lin.oculta { visibility:hidden; pointer-events:none; }
+  .lin .c { opacity:.65; font-variant-numeric:tabular-nums; }
+  .lin .n { white-space:nowrap; text-overflow:ellipsis; font-weight:700; }
+  .lin .j { font-size:.88em; opacity:.75; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .chip { display:block; font-size:.82em; font-weight:600; line-height:1.5; padding:0 6px; border-radius:999px; background:var(--verdec); color:var(--verde); white-space:nowrap; text-align:center; overflow:hidden; text-overflow:ellipsis; }
+
+  /* Empresa */
+  .linha { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .linha input[type=text] { min-width:280px; font-weight:600; }
+  .btn { border:1px solid var(--linha); background:#fff; border-radius:8px; padding:7px 12px; color:var(--tinta); font-weight:600; }
+  .btn.pri { background:var(--tinta); color:#fff; border-color:var(--tinta); }
+  .painel { background:#fff; border:1px solid var(--linha); border-radius:12px; padding:14px; margin-bottom:12px; overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th { text-align:left; font-weight:600; color:#5c6e6a; padding:6px 10px; border-bottom:1px solid var(--linha); white-space:nowrap; }
+  th.g { text-align:center; font-weight:800; }
+  th.nfe { background:#dcefee; color:#0b4f4a; }
+  th.nfs { background:#f6ecd6; color:#7a5410; }
+  td { padding:6px 10px; border-bottom:1px solid #eef1f0; white-space:nowrap; }
+  td .chip { display:inline-block; }
+  tr.atual td { background:#fff4dd; font-weight:700; }
+
+  /* Lançamento em uma linha só */
+  .cab { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .st { font-size:12px; color:#5c6e6a; }
+  .st.alerta { color:#9a6200; font-weight:600; }
+  .form { display:flex; flex-wrap:nowrap; gap:10px; align-items:flex-end; overflow-x:auto; margin-top:10px; padding-bottom:6px; }
+  .grupo { flex:none; }
+  .grupo.nfe, .grupo.nfs { padding:7px 6px 4px; border-radius:8px; }
+  .grupo.nfe { background:#e3f2f1; box-shadow:inset 0 3px 0 #2a8f8a; }
+  .grupo.nfs { background:#fbf0d9; box-shadow:inset 0 3px 0 #c99a3b; }
+  .gt { font-size:11px; font-weight:800; margin-bottom:2px; white-space:nowrap; }
+  .gi { display:flex; gap:4px; align-items:flex-end; }
+  .cp label { display:block; font-size:10.5px; color:#5c6e6a; margin-bottom:1px; white-space:nowrap; }
+  .cp input[type=text] { width:calc(11ch + 12px); padding:4px 5px; font-size:12px; border-radius:6px; }
+  .cp input.curto { width:calc(7ch + 12px); }
+  .cp input:disabled { background:#e4e9e8; cursor:not-allowed; }
+  .chk { display:flex; align-items:center; gap:4px; }
+  .bola { appearance:none; -webkit-appearance:none; width:22px; height:22px; flex:none; border-radius:50%; border:2px solid #b3c0bd; background:#fff; cursor:pointer; display:grid; place-items:center; margin:0; }
+  .bola:checked { background:var(--verde); border-color:var(--verde); }
+  .bola:checked::after { content:'✓'; color:#fff; font-size:13px; line-height:1; }
+  .bola:disabled { opacity:.4; cursor:not-allowed; }
+  #simples { font-size:15px; font-weight:800; min-width:100px; height:26px; display:flex; align-items:center; white-space:nowrap; }
+
+  .obs { white-space:pre-line; background:var(--fundo); border-radius:8px; padding:10px 12px; }
+  #obsBox textarea { width:100%; }
+  .dir { display:flex; gap:8px; justify-content:flex-end; margin-top:8px; }
+  .vazio { text-align:center; padding:60px 0; color:#5c6e6a; }
+  #aviso { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--tinta); color:#fff; padding:10px 18px; border-radius:10px; display:none; z-index:20; }
+
+  /* Nova empresa */
+  #modal { position:fixed; inset:0; background:rgba(18,48,58,.55); display:none; place-items:center; z-index:10; }
+  #modal.on { display:grid; }
+  .caixa { background:#fff; border-radius:14px; padding:20px; width:min(560px,94vw); max-height:92vh; overflow:auto; }
+  .caixa h3 { margin:0 0 12px; font-size:18px; }
+  .caixa label { display:block; font-size:12px; color:#5c6e6a; margin-bottom:10px; }
+  .caixa label input[type=text], .caixa textarea { display:block; width:100%; margin-top:3px; }
+  .g2 { display:grid; grid-template-columns:1fr 2fr; gap:10px; }
+  .caixa fieldset { border:1px solid var(--linha); border-radius:10px; margin:0 0 10px; padding:8px 12px 4px; }
+  .caixa legend { font-size:12px; font-weight:800; padding:0 4px; }
+  .ops { display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; }
+  .caixa .op { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--tinta); margin:0 0 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simples / Presumido</h1>
+  <div class="abas"><button id="aGeral" class="on">Geral</button><button id="aEmp">Empresa</button></div>
+  <select id="mes" aria-label="Mês"></select>
+  <div class="abas" id="filtro"><button id="fTodos" class="on">Todos</button><button id="fPend">Não concluídos</button></div>
+  <button class="nova" id="nova">+ Nova empresa</button>
+  <div class="contadores" id="contadores"></div>
+</header>
+<main id="tela">Carregando…</main>
+<div id="modal"></div>
+<div id="aviso" role="status"></div>
+
+<script>
+const MESES = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
+const IDS = { ent:'fent', sai:'fsai', nfce:'fnfce', cte:'fcte', aliq:'faliq', tom:'ftom', pres:'fpres', aliqs:'faliqs', reinf:'freinf', pgdas:'fpgdas', sint:'fsint' };
+const ID2K = {}; Object.keys(IDS).forEach(k => ID2K[IDS[k]] = k);
+const TIPOS = [['ent','NF-e entradas'],['sai','NF-e saídas'],['nfce','NFC-e (saída)'],['cte','CTE / Recibo'],['tom','NFS-e tomados'],['pres','NFS-e prestados'],['reinf','REINF'],['sint','Sintegra']];
+let D = null, E = null, aba = null, pagina = 'geral', mudancasFn = null, mes = (new Date().getMonth() + 11) % 12;
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dinheiro = n => typeof n === 'number' ? n.toLocaleString('pt-BR', {style:'currency', currency:'BRL'}) : esc(n);
+const pct = n => typeof n === 'number' ? (n*100).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}) + '%' : esc(n);
+const mF = v => typeof v === 'number' ? v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2, useGrouping:false}) : (v == null ? '' : String(v));
+const pF = v => typeof v === 'number' ? (v*100).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:8, useGrouping:false}) : (v == null ? '' : String(v));
+// texto como "X" vale 0 (não entra na soma)
+const num = s => { s = String(s == null ? '' : s).replace(/[R$\s%]/g, ''); if (!s) return 0; const n = s.indexOf(',') >= 0 ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s); return isNaN(n) ? 0 : n; };
+const erro = e => alert('Erro: ' + (e && e.message ? e.message : e));
+const rotulo = e => e.cod + ' · ' + e.nome;
+const vazio = v => String(v == null ? '' : v).trim() === '';
+function aviso(t) { const a = $('aviso'); a.textContent = t; a.style.display = 'block'; setTimeout(() => a.style.display = 'none', 3200); }
+function sair() { return !(pagina === 'empresa' && mudancasFn && mudancasFn()) || confirm('Há valores sem salvar. Sair mesmo assim?'); }
+
+$('mes').innerHTML = MESES.map((m, i) => `<option value="${i}">${m}</option>`).join('');
+$('mes').value = mes;
+$('mes').onchange = () => { if (!sair()) { $('mes').value = mes; return; } mes = Number($('mes').value); render(); };
+$('aGeral').onclick = () => ir('geral');
+$('aEmp').onclick = () => ir('empresa');
+$('nova').onclick = () => abrirNova();
+window.addEventListener('resize', ajustar);
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') $('modal').className = ''; });
+
+function ir(p) {
+  if (p === pagina) return;
+  if (pagina === 'empresa' && !sair()) return;
+  pagina = p;
+  const d = p === 'geral' ? '' : 'none';
+  $('filtro').style.display = d; $('nova').style.display = d;
+  $('aGeral').className = p === 'geral' ? 'on' : '';
+  $('aEmp').className = p === 'empresa' ? 'on' : '';
+  if (p === 'empresa' && aba && (!E || E.aba !== aba)) { abrirEmpresa(aba); return; }
+  render();
+}
+function carregar() {
+  google.script.run.withSuccessHandler(d => { D = d; render(); }).withFailureHandler(erro).getGeral();
+}
+function contadores() {
+  const L = D.empresas;
+  const c = [['empresas', L.length], ['sem PGDAS', L.filter(e => vazio(e.pgdas[mes])).length], ['sem Sintegra', L.filter(e => vazio(e.sint[mes])).length]];
+  $('contadores').innerHTML = c.map(([t, n]) => `<div><b>${n}</b>${t}</div>`).join('');
+}
+function render() {
+  if (!D) return;
+  contadores();
+  pagina === 'geral' ? renderGeral() : renderEmpresa();
+}
+
+/* ---------- Página 1: Geral ————— */
+let soPend = false;
+$('fTodos').onclick = () => { soPend = false; render(); };
+$('fPend').onclick = () => { soPend = true; render(); };
+const chip = v => vazio(v) ? '<span></span>' : `<span class="chip" title="${esc(v)}">${esc(v)}</span>`;
+const pend = e => vazio(e.pgdas[mes]) || vazio(e.sint[mes]);
+const CAB = '<div class="th"><span>Cód.</span><span>Empresa</span><span>CNPJ</span><span>PGDAS</span><span>Sintegra</span></div>';
+function renderGeral() {
+  mudancasFn = null;
+  $('fTodos').className = soPend ? '' : 'on'; $('fPend').className = soPend ? 'on' : '';
+  if (soPend && !D.empresas.some(pend)) {
+    $('tela').className = '';
+    $('tela').innerHTML = '<div class="vazio">Nenhuma empresa com PGDAS ou Sintegra em branco em ' + MESES[mes].toLowerCase() + '.</div>';
+    return;
+  }
+  $('tela').className = 'geral';
+  // com o filtro, as concluídas ficam invisíveis e as outras não saem do lugar
+  $('tela').innerHTML = '<div id="cabg">' + CAB + '</div><div id="grade">' + D.empresas.map(e =>
+    `<div class="lin${soPend && !pend(e) ? ' oculta' : ''}" data-aba="${esc(e.aba)}" title="${esc(e.nome)}">
+      <span class="c">${esc(e.cod)}</span><span class="n">${esc(e.nome)}</span><span class="j">${esc(e.cnpj)}</span>${chip(e.pgdas[mes])}${chip(e.sint[mes])}</div>`
+  ).join('') + '</div>';
+  document.querySelectorAll('.lin').forEach(t => t.onclick = () => { aba = t.dataset.aba; ir('empresa'); });
+  ajustar();
+}
+function ajustar() {
+  const g = $('grade'); if (!g) return;
+  const n = g.children.length, w = g.clientWidth, h = g.clientHeight, gap = 2;
+  const maxC = Math.max(1, Math.floor((w + 10) / 390)); let C = maxC;
+  for (let k = 1; k <= maxC; k++) { if (Math.ceil(n / k) * (20 + gap) - gap <= h) { C = k; break; } }
+  const R = Math.ceil(n / C), rh = Math.min(34, Math.max(19, (h - (R - 1) * gap) / R));
+  $('tela').style.setProperty('--fs', Math.max(10.5, Math.min(13.5, rh * .56)) + 'px');
+  g.style.gridTemplateColumns = `repeat(${C}, minmax(0, 1fr))`;
+  g.style.gridTemplateRows = `repeat(${R}, ${rh}px)`;
+  g.style.overflowY = R * rh + (R - 1) * gap > h + 2 ? 'auto' : 'hidden';
+  const cab = $('cabg');
+  cab.style.gridTemplateColumns = `repeat(${C}, minmax(0, 1fr))`;
+  cab.innerHTML = Array(C).fill(CAB).join('');
+}
+
+/* ---------- Nova empresa ————— */
+function abrirNova() {
+  const prox = Math.max(0, ...D.empresas.map(e => Number(e.cod))) + 1;
+  $('modal').innerHTML = `<div class="caixa" role="dialog" aria-modal="true" aria-label="Nova empresa">
+    <h3>Nova empresa</h3>
+    <div class="g2"><label>Código<input type="text" id="nCod" value="${prox}" autocomplete="off"></label>
+      <label>CNPJ<input type="text" id="nCnpj" placeholder="Somente números" autocomplete="off"></label></div>
+    <label>Nome da empresa<input type="text" id="nNome" autocomplete="off"></label>
+    <fieldset><legend>Que tipo de nota emite?</legend><div class="ops">${TIPOS.map(([k, t]) => `<label class="op"><input type="checkbox" id="n_${k}"> ${t}</label>`).join('')}</div></fieldset>
+    <label>Observações (cidade, usuário, senha…)<textarea id="nObs" rows="3"></textarea></label>
+    <div class="dir"><button class="btn" id="nCan">Cancelar</button><button class="btn pri" id="nOk">Criar empresa</button></div></div>`;
+  $('modal').className = 'on';
+  $('nNome').focus();
+  $('nCan').onclick = () => { $('modal').className = ''; };
+  $('nOk').onclick = () => {
+    const tipos = {}; TIPOS.forEach(([k]) => tipos[k] = $('n_' + k).checked);
+    const d = { cod: $('nCod').value.trim(), nome: $('nNome').value.trim(), cnpj: $('nCnpj').value, obs: $('nObs').value, tipos };
+    if (!/^\d+$/.test(d.cod)) return alert('Informe um código numérico.');
+    if (!d.nome) return alert('Informe o nome da empresa.');
+    $('nOk').disabled = true; $('nOk').textContent = 'Criando…';
+    google.script.run.withSuccessHandler(r => {
+      $('modal').className = '';
+      google.script.run.withSuccessHandler(dd => { D = dd; aba = r.aba; E = null; ir('empresa'); aviso('Empresa criada'); }).getGeral();
+    }).withFailureHandler(e => { $('nOk').disabled = false; $('nOk').textContent = 'Criar empresa'; erro(e); }).criarEmpresa(d);
+  };
+}
+
+/* ---------- Página 2: Empresa ————— */
+function abrirEmpresa(a) {
+  if (!sair()) return false;
+  aba = a; mudancasFn = null; $('tela').className = ''; $('tela').innerHTML = '<div class="vazio">Carregando…</div>';
+  google.script.run.withSuccessHandler(e => { E = e; render(); }).withFailureHandler(erro).getEmpresa(a);
+  return true;
+}
+function seletor() {
+  return `<div class="linha">
+    <button class="btn" id="ant" aria-label="Empresa anterior">‹</button>
+    <input type="text" id="sel" list="lista" placeholder="Digite o nome ou código da empresa" autocomplete="off">
+    <datalist id="lista">${D.empresas.map(e => `<option value="${esc(rotulo(e))}">`).join('')}</datalist>
+    <button class="btn" id="prox" aria-label="Próxima empresa">›</button></div>`;
+}
+function ligarSeletor() {
+  const sel = $('sel'), cur = D.empresas.find(e => e.aba === aba), idx = D.empresas.indexOf(cur);
+  sel.value = cur ? rotulo(cur) : '';
+  sel.onfocus = () => { sel.value = ''; };
+  sel.onblur = () => { if (!sel.value && cur) sel.value = rotulo(cur); };
+  sel.onchange = () => {
+    const t = sel.value.trim().toLowerCase();
+    const achou = D.empresas.find(e => rotulo(e).toLowerCase() === t) || D.empresas.find(e => String(e.cod) === t);
+    if (achou) { sel.blur(); if (abrirEmpresa(achou.aba) === false) sel.value = cur ? rotulo(cur) : ''; }
+  };
+  $('ant').onclick = () => idx > 0 && abrirEmpresa(D.empresas[idx - 1].aba);
+  $('prox').onclick = () => idx >= 0 && idx < D.empresas.length - 1 && abrirEmpresa(D.empresas[idx + 1].aba);
+}
+function pill(v) { return vazio(v) ? '' : `<span class="chip">${esc(v)}</span>`; }
+function linhaTab(l, i) {
+  const m = dinheiro;
+  return `<tr class="${i === mes ? 'atual' : ''}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${m(E.nfce[i])}</td><td>${m(l.cte)}</td><td>${pct(l.aliq)}</td><td>${m(l.tom)}</td><td>${m(l.pres)}</td><td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
+}
+const tabelaHtml = () => `<table>
+  <tr><th rowspan="2">Mês</th><th colspan="2" class="g nfe">NF-e</th><th rowspan="2">Saída NFC-e</th><th rowspan="2">CTE / Recibo</th><th rowspan="2">Alíq.</th><th colspan="2" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
+  <tr><th class="g nfe">Entradas</th><th class="g nfe">Saídas</th><th class="g nfs">Tomador</th><th class="g nfs">Prestador</th></tr>
+  ${E.meses.map(linhaTab).join('')}</table>`;
+
+const off = id => E.ativos[ID2K[id]] === false;
+const cp = (id, rot) => `<div class="cp"><label for="${id}">${rot}</label><input type="text" id="${id}" autocomplete="off" ${off(id) ? 'disabled title="Esta empresa não tem essa coluna"' : ''}></div>`;
+const ck = k => { const o = off('f' + k) ? 'disabled' : ''; return `<div class="cp"><label for="f${k}">Situação</label><div class="chk"><input type="checkbox" class="bola" id="c${k}" ${o} aria-label="Marcar ${k} como feito"><input type="text" id="f${k}" class="curto" autocomplete="off" ${o}></div></div>`; };
+const gr = (cls, titulo, corpo) => `<div class="grupo ${cls}"><div class="gt">${titulo}</div><div class="gi">${corpo}</div></div>`;
+
+function obsHtml(edit) {
+  const t = E.obsEditada != null ? E.obsEditada : E.obs.join('\n');
+  return edit
+    ? `<textarea id="obsTxt" rows="7">${esc(t)}</textarea><div class="dir"><button class="btn" id="obsCan">Cancelar</button><button class="btn pri" id="obsSal">Salvar observações</button></div>`
+    : `<div class="obs">${t.trim() ? esc(t) : 'Sem observações.'}</div><div class="dir"><button class="btn" id="obsEd">Editar observações</button></div>`;
+}
+function ligarObs() {
+  const ed = $('obsEd'), ca = $('obsCan'), sa = $('obsSal');
+  if (ed) ed.onclick = () => { $('obsBox').innerHTML = obsHtml(true); ligarObs(); $('obsTxt').focus(); };
+  if (ca) ca.onclick = () => { $('obsBox').innerHTML = obsHtml(false); ligarObs(); };
+  if (sa) sa.onclick = () => {
+    const t = $('obsTxt').value; sa.disabled = true;
+    google.script.run.withSuccessHandler(() => { E.obsEditada = t; $('obsBox').innerHTML = obsHtml(false); ligarObs(); aviso('Observações salvas'); })
+      .withFailureHandler(e => { sa.disabled = false; erro(e); }).salvarObs(E.cod, t);
+  };
+}
+
+function renderEmpresa() {
+  $('tela').className = '';
+  mudancasFn = null;
+  if (!aba || !E || E.aba !== aba) {
+    $('tela').innerHTML = seletor() + '<div class="vazio">Escolha uma empresa para ver e lançar os valores.</div>';
+    return ligarSeletor();
+  }
+  $('tela').innerHTML = seletor() + `
+    <div class="linha"><b style="font-size:20px">${esc(E.nome)}</b><span>${esc(E.cnpj)}</span></div>
+    <div class="painel" id="tab">${tabelaHtml()}</div>
+    <div class="painel"><div class="cab"><b>Lançar em ${MESES[mes].toLowerCase()}</b><span id="st" class="st"></span></div>
+      <div class="form">
+        ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', 'Saídas'))}
+        ${gr('', 'NFC-e', cp('fnfce', 'Saída'))}
+        ${gr('', 'CTE / Recibo', cp('fcte', 'Valor'))}
+        ${gr('', 'Alíquota', cp('faliq', '%'))}
+        ${gr('nfs', 'NFS-e', cp('ftom', 'Tomador') + cp('fpres', 'Prestador'))}
+        ${gr('', 'Alíq. NFS-e', cp('faliqs', '%'))}
+        ${gr('', 'Simples Nacional', '<div id="simples" title="(Saída NF-e + NFC-e + CTE/Recibo) × alíquota + Prestador × alíquota NFS-e">R$ 0,00</div>')}
+        ${gr('', 'REINF', cp('freinf', 'Valor'))}
+        ${gr('', 'PGDAS', ck('pgdas'))}
+        ${gr('', 'Sintegra', ck('sint'))}
+      </div></div>
+    <div class="painel"><b>Observações</b><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
+  ligarSeletor();
+  ligarObs();
+
+  const l = E.meses[mes];
+  const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint) };
+  Object.keys(IDS).forEach(k => $(IDS[k]).value = ini[k]);
+
+  const mudancas = () => { const d = {}; Object.keys(IDS).forEach(k => { const v = $(IDS[k]).value; if (v !== ini[k]) d[k] = v; }); return d; };
+  mudancasFn = () => Object.keys(mudancas()).length > 0;
+  const norm = k => $('f' + k).value.trim().toUpperCase();
+  const dispensa = v => v === 'X' || v === 'NT';
+  const feitoOk = v => v === 'FEITO' || v === 'ZERADO';
+  // Salva quando o que precisa ser feito está feito (X/NT ou sem coluna = não precisa fazer)
+  const completo = () => {
+    const p = norm('pgdas'), s = norm('sint');
+    const pNeed = E.ativos.pgdas !== false && !dispensa(p);
+    const sNeed = E.ativos.sint !== false && !dispensa(s);
+    if (!pNeed && !sNeed) return true; // nada exigido => pode salvar
+    return (!pNeed || feitoOk(p)) && (!sNeed || feitoOk(s));
+  };
+
+  let salvando = false, fila = false, simplesAtual = 0;
+  const status = () => {
+    const n = Object.keys(mudancas()).length;
+    $('st').textContent = salvando ? 'Salvando…' : n ? (completo() ? 'Alterado: salva ao sair do campo' : 'Não salvo: marque PGDAS e Sintegra como feito') : 'Salvo';
+    $('st').className = 'st' + (n && !salvando ? ' alerta' : '');
+  };
+  const salvar = () => {
+    if (salvando) { fila = true; return; }
+    const dados = mudancas();
+    if (!Object.keys(dados).length) return;
+    const abaS = aba, mesS = mes;
+    salvando = true; status();
+    google.script.run.withSuccessHandler(r => {
+      salvando = false;
+      Object.keys(dados).forEach(k => { ini[k] = dados[k]; });
+      if (pagina === 'empresa' && E && E.aba === abaS && mes === mesS) {
+        $('simples').textContent = dinheiro(r.simples);
+        aviso(r.pulados.length ? 'Salvo. Células com fórmula não alteradas: ' + r.pulados.join(', ') : 'Salvo. Simples: ' + dinheiro(r.simples));
+        google.script.run.withSuccessHandler(e => {
+          if (pagina === 'empresa' && E && E.aba === abaS) { E = e; $('tab').innerHTML = tabelaHtml(); }
+        }).getEmpresa(abaS);
+        status();
+      }
+      google.script.run.withSuccessHandler(d => { D = d; contadores(); }).getGeral();
+      if (fila) { fila = false; salvar(); }
+    }).withFailureHandler(e => { salvando = false; fila = false; if (pagina === 'empresa') status(); erro(e); }).salvarMes(abaS, mesS, dados);
+  };
+  const auto = forcar => { status(); if (!Object.keys(mudancas()).length) return; if (forcar || completo()) salvar(); };
+
+  const calc = () => {
+    const v = id => num($(id).value);
+    const s = (v('fsai') + v('fnfce') + v('fcte')) * v('faliq') / 100 + v('fpres') * v('faliqs') / 100;
+    simplesAtual = Math.round(s * 100) / 100;
+    $('simples').textContent = dinheiro(simplesAtual);
+  };
+  Object.keys(IDS).forEach(k => {
+    const el = $(IDS[k]);
+    el.addEventListener('input', () => { calc(); status(); });
+    el.addEventListener('change', () => auto(false));
+  });
+  calc(); status();
+
+  const marcado = k => norm(k) === 'FEITO' || norm(k) === 'ZERADO';
+  ['pgdas', 'sint'].forEach(k => {
+    const t = $('f' + k), b = $('c' + k);
+    b.checked = marcado(k);
+    b.onchange = () => {
+      if (b.checked) t.value = (k === 'pgdas' && simplesAtual === 0) ? 'ZERADO' : 'FEITO'; // Simples zero = ZERADO
+      else if (marcado(k)) t.value = '';
+      status(); auto(!b.checked); // desmarcar salva na hora; marcar salva se estiver completo
+    };
+    t.addEventListener('input', () => { b.checked = marcado(k); });
+  });
+}
+
+carregar();
+</script>
+</body>
+</html>
