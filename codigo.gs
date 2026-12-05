@@ -23,24 +23,112 @@ function norm_(s) {
 
 // Descobre as colunas de cada aba pelos cabeçalhos (linhas 3 e 4).
 // Assim funciona mesmo quando a empresa tem colunas em outra posição.
+// Abas adaptadas (auditoria 2026-12-04, planilha SIMPLES 2026):
+// - COM SUB / SEM SUB dividem a saída NF-e em dois componentes (145, 182, 178, 192);
+// - SEM (139) e MAQ. (101) são valores NF-e que entram na base do Simples;
+// - COM RET. / SEM RET. (82) e COM (139) são prestador NFS-e;
+// - RECIBOS (74, 76) é o CTE, com alíquota própria.
+// Cada componente de valor tem sua alíquota: a coluna ALIQUOTA seguinte a
+// ele; sem alíquota própria, vale a alíquota do último componente do grupo
+// (é o caso do layout padrão, em que uma só alíquota F vale para
+// SAIDA + NFCE + CTE). Colunas não reconhecidas na área de valores entram
+// como componentes extras em vez de serem ignoradas em silêncio.
 function mapa_(v) {
-  const m = { aliqNf: [] };
-  let fase = 'nf'; // alíquotas antes de TOM = NF-e/CTE/Recibo; depois = NFS-e
-  for (let c = 1; c < v[2].length; c++) {
-    const t = norm_(v[3][c] || v[2][c]);
+  const m = { aliqNf: [], nfExtras: [] };
+  const cab = c => norm_(v[3][c] || v[2][c]); // linha 4, senão linha 3
+  const cab4 = c => norm_(v[3][c]);           // só linha 4
+  const ncols = v[2].length;
+  // Pass 1: classificar as colunas. kind: ent, sai, nfce, cte, tom, pres,
+  // extra (valor NF-e sem nome conhecido), simples, reinf, pgdas, sint.
+  // `sub` marca COM SUB / SEM SUB (a alíquota pode vir logo depois, mesmo
+  // com o cabeçalho NFCE — é o caso da 192).
+  const valores = [];
+  const aliqs = [];
+  for (let c = 1; c < ncols; c++) {
+    const t = cab(c);
     if (!t) continue;
     const col = c + 1;
-    if (t.indexOf('ENT') === 0) m.ent = col;
-    else if (t.indexOf('SAIDA') === 0) m.sai = col;
-    else if (t.indexOf('RECIB') >= 0 || t.indexOf('CTE') >= 0) m.cte = col;
-    else if (t.indexOf('TOM') === 0) { m.tom = col; fase = 'nfs'; }
-    else if (t.indexOf('PRES') === 0) { m.pres = col; fase = 'nfs'; }
-    else if (t.indexOf('ALIQ') === 0) { if (fase === 'nf') m.aliqNf.push(col); else if (!m.aliqS) m.aliqS = col; }
-    else if (t.indexOf('SIMPLES') === 0) m.simples = col;
-    else if (t.indexOf('REINF') === 0) m.reinf = col;
-    else if (t.indexOf('PGDAS') === 0) m.pgdas = col;
-    else if (t.indexOf('SINTEGRA') === 0) m.sint = col;
+    if (t.indexOf('SIMPLES') === 0) { m.simples = col; valores.push({ col, kind: 'simples' }); }
+    else if (t.indexOf('REINF') === 0) { m.reinf = col; valores.push({ col, kind: 'reinf' }); }
+    else if (t.indexOf('PGDAS') === 0) { m.pgdas = col; valores.push({ col, kind: 'pgdas' }); }
+    else if (t.indexOf('SINTEGRA') === 0) { m.sint = col; valores.push({ col, kind: 'sint' }); }
+    else if (t.indexOf('ENT') === 0) { m.ent = col; valores.push({ col, kind: 'ent' }); }
+    else if (t.indexOf('SAIDA') === 0 || t.indexOf('COMSUB') === 0 || t.indexOf('SEMSUB') === 0) {
+      valores.push({ col, kind: 'sai', sub: t.indexOf('COMSUB') === 0 || t.indexOf('SEMSUB') === 0 });
+    }
+    else if (t === 'NFCE') { valores.push({ col, kind: 'nfce' }); }
+    else if (t.indexOf('RECIB') >= 0 || t.indexOf('CTE') >= 0) { valores.push({ col, kind: 'cte' }); }
+    else if (t.indexOf('TOM') === 0) { m.tom = col; valores.push({ col, kind: 'tom' }); }
+    else if (t.indexOf('PRES') === 0 || t === 'COM' || t === 'COMRET' || t === 'SEMRET') { valores.push({ col, kind: 'pres' }); }
+    else if (t.indexOf('ALIQ') === 0) { aliqs.push(col); }
+    else if (cab4(c)) { valores.push({ col, kind: 'extra' }); }
+    // (cabeçalho só na linha 3, fora da área de valores, é ignorado)
   }
+  // A coluna logo depois de um componente COM SUB / SEM SUB é a alíquota
+  // dele, mesmo que o cabeçalho diga NFCE (192 – NSR MECANICA).
+  for (let i = valores.length - 1; i >= 0; i--) {
+    const vc = valores[i];
+    if (vc.kind === 'sai' && vc.sub) {
+      const prox = valores.find(x => x.col === vc.col + 1);
+      if (prox && prox.kind === 'nfce') {
+        valores.splice(valores.indexOf(prox), 1);
+        aliqs.push(prox.col);
+      }
+    }
+  }
+  // Pass 2: campos principais. Pres principal = o que está depois de TOM.
+  const deKind = k => valores.filter(x => x.kind === k);
+  const sais = deKind('sai');
+  if (sais[0]) m.sai = sais[0].col;
+  if (sais[1]) m.sai2 = sais[1].col;
+  const nfces = deKind('nfce');
+  if (nfces[0]) m.nfce = nfces[0].col;
+  const ctes = deKind('cte');
+  if (ctes[0]) m.cte = ctes[0].col;
+  const press = deKind('pres');
+  if (press.length) {
+    const aposTom = m.tom ? press.filter(x => x.col > m.tom) : [];
+    const principal = aposTom[0] || press[0];
+    m.pres = principal.col;
+    const outro = press.find(x => x !== principal);
+    if (outro) m.pres2 = outro.col;
+  }
+  // Pass 3: cada alíquota pertence ao componente de valor mais próximo
+  // à esquerda. Alíquota sem componente de valor é ignorada.
+  const pares = {}; // col do componente -> col da alíquota
+  aliqs.sort((a, b) => a - b).forEach(a => {
+    let alvo = null;
+    for (let i = valores.length - 1; i >= 0; i--) {
+      if (valores[i].col < a) { alvo = valores[i]; break; }
+    }
+    if (!alvo) return;
+    if (['ent', 'tom', 'simples', 'reinf', 'pgdas', 'sint'].indexOf(alvo.kind) >= 0) return;
+    if (!(alvo.col in pares)) pares[alvo.col] = a;
+  });
+  // Pass 4: alíquota de cada componente (a própria, ou a do último
+  // componente do grupo com alíquota — o "padrão" do grupo).
+  const ehNf = k => k === 'sai' || k === 'nfce' || k === 'cte' || k === 'extra';
+  const padrao = kinds => {
+    let p = 0;
+    valores.filter(x => kinds.indexOf(x.kind) >= 0).forEach(x => { if (pares[x.col]) p = pares[x.col]; });
+    return p;
+  };
+  const padraoNf = padrao(['sai', 'nfce', 'cte', 'extra']);
+  const padraoNfs = padrao(['pres']);
+  const aliqDe = x => (x && (pares[x.col] || (ehNf(x.kind) ? padraoNf : padraoNfs))) || 0;
+  const porCol = col => valores.find(x => x.col === col);
+  if (m.sai) m.aliqSai = aliqDe(porCol(m.sai)) || undefined;
+  if (m.sai2) m.aliqSai2 = aliqDe(porCol(m.sai2)) || undefined;
+  if (m.cte) m.aliqCte = aliqDe(porCol(m.cte)) || undefined;
+  if (m.nfce) m.aliqNfce = aliqDe(porCol(m.nfce)) || undefined;
+  if (m.pres) { m.aliqS = aliqDe(porCol(m.pres)) || undefined; }
+  if (m.pres2) m.aliqPres2 = aliqDe(porCol(m.pres2)) || undefined;
+  m.aliqNf = [];
+  valores.filter(x => ehNf(x.kind)).forEach(x => {
+    if (pares[x.col] && m.aliqNf.indexOf(pares[x.col]) < 0) m.aliqNf.push(pares[x.col]);
+  });
+  m.aliqNf.sort((a, b) => a - b);
+  m.nfExtras = deKind('extra').map(x => ({ col: x.col, aliq: aliqDe(x) || 0 }));
   return m;
 }
 
@@ -142,13 +230,21 @@ function getEmpresa(aba) {
 
   let nfce = Array(12).fill('');
   let semNfce = false;
+  let auxNfce = false;
   const sn = nfce_(false);
   if (sn) {
     const r = linhaPorCod_(sn, cod, false);
     if (r > 0) {
-      nfce = sn.getRange(r, 2, 1, 12).getValues()[0];
+      auxNfce = true;
       semNfce = sn.getMaxColumns() >= 14 && sn.getRange(r, 14).getValue() === true;
+      if (!m.nfce) nfce = sn.getRange(r, 2, 1, 12).getValues()[0];
     }
+  }
+  if (m.nfce) {
+    // NFC-e na própria aba (coluna D no layout padrão): é a fonte que a
+    // fórmula do Simples da planilha usa. A aba auxiliar só vale quando
+    // a aba não tem coluna de NFC-e (compatibilidade com o modelo antigo).
+    nfce = MESES.map((_, i) => { const val = v[4 + i][m.nfce - 1]; return val == null ? '' : val; });
   }
   let obsEditada = null; // se já foi editada pelo site, vale este texto
   const so = obs_(false);
@@ -158,7 +254,10 @@ function getEmpresa(aba) {
   }
 
   const pega = (r, c) => c ? r[c - 1] : '';
+  const numVal = x => typeof x === 'number' ? x : 0;
+  const termo = (r, col, aliqCol) => col ? numVal(r[col - 1]) * (aliqCol ? numVal(r[aliqCol - 1]) : 0) : 0;
   const aliqDe = r => {
+    if (m.aliqSai && typeof r[m.aliqSai - 1] === 'number') return r[m.aliqSai - 1];
     for (const c of m.aliqNf) if (typeof r[c - 1] === 'number') return r[c - 1];
     const t = m.aliqNf.map(c => r[c - 1]).filter(x => x !== '');
     return t.length ? t[0] : '';
@@ -168,13 +267,21 @@ function getEmpresa(aba) {
     aba: aba, nome: v[0][0] || aba, cod: cod, cnpj: String(v[16][0]),
     meses: MESES.map((_, i) => {
       const r = v[4 + i];
+      // extra: componentes que o formulário não edita (2ª saída, 2º
+      // prestador, valores NF-e extras como SEM/MAQ.) — já somados aqui
+      // para o cálculo do Simples no frontend não ficar abaixo do real.
+      const extra = Math.round((termo(r, m.sai2, m.aliqSai2)
+        + m.nfExtras.reduce((s, e) => s + termo(r, e.col, e.aliq), 0)
+        + termo(r, m.pres2, m.aliqPres2)) * 100) / 100;
       return { ent: pega(r, m.ent), sai: pega(r, m.sai), aliq: aliqDe(r), cte: pega(r, m.cte),
         tom: pega(r, m.tom), pres: pega(r, m.pres), aliqs: pega(r, m.aliqS), simples: pega(r, m.simples),
-        reinf: pega(r, m.reinf), pgdas: pega(r, m.pgdas), sint: pega(r, m.sint) };
+        reinf: pega(r, m.reinf), pgdas: pega(r, m.pgdas), sint: pega(r, m.sint),
+        sai2: pega(r, m.sai2), pres2: pega(r, m.pres2), aliqcte: pega(r, m.aliqCte), extra: extra };
     }),
     ativos: { ent: ativo(m.ent), sai: ativo(m.sai), cte: ativo(m.cte), tom: ativo(m.tom), pres: ativo(m.pres),
       reinf: ativo(m.reinf), pgdas: ativo(m.pgdas), sint: ativo(m.sint),
-      aliq: m.aliqNf.some(ativo), aliqs: ativo(m.aliqS), nfce: !semNfce },
+      aliq: m.aliqNf.some(ativo), aliqs: ativo(m.aliqS),
+      nfce: !semNfce && (m.nfce ? !sh.isColumnHiddenByUser(m.nfce) : auxNfce) },
     nfce: nfce,
     obs: obs,
     obsEditada: obsEditada
@@ -194,7 +301,7 @@ function salvarMes(aba, mes, dados) {
       ent: m.ent ? [m.ent] : [], sai: m.sai ? [m.sai] : [], cte: m.cte ? [m.cte] : [],
       tom: m.tom ? [m.tom] : [], pres: m.pres ? [m.pres] : [], reinf: m.reinf ? [m.reinf] : [],
       pgdas: m.pgdas ? [m.pgdas] : [], sint: m.sint ? [m.sint] : [],
-      aliq: m.aliqNf, aliqs: m.aliqS ? [m.aliqS] : []
+      aliq: m.aliqSai ? [m.aliqSai] : [], aliqs: m.aliqS ? [m.aliqS] : []
     };
     const novos = {};
     Object.keys(dados).forEach(k => { if (TIPOS[k]) novos[k] = converter_(TIPOS[k], dados[k]); });
@@ -202,8 +309,20 @@ function salvarMes(aba, mes, dados) {
     const pulados = [];
     Object.keys(novos).forEach(k => {
       if (k === 'nfce') {
-        const s = nfce_(true), r = linhaPorCod_(s, cod, true);
-        s.getRange(r, 2 + mes).setValue(novos[k]);
+        if (m.nfce) {
+          // NFC-e na própria aba (coluna D no layout padrão): é lá que a
+          // fórmula do Simples da planilha lê. A aba auxiliar só é usada
+          // quando a aba não tem coluna de NFC-e — e nunca é criada aqui.
+          const cel = sh.getRange(linha, m.nfce);
+          if (cel.getFormula()) { pulados.push(cel.getA1Notation()); return; }
+          if (novos[k] === '') cel.clearContent(); else cel.setValue(novos[k]);
+        } else {
+          const s = nfce_(false);
+          if (s) {
+            const r = linhaPorCod_(s, cod, false);
+            if (r > 0) s.getRange(r, 2 + mes).setValue(novos[k]);
+          }
+        }
         return;
       }
       (colunas[k] || []).forEach(c => {
@@ -213,20 +332,31 @@ function salvarMes(aba, mes, dados) {
       });
     });
 
-    // Simples = (saída NF-e + NFC-e + CTE/recibo) x alíquota + prestador x alíquota NFS-e
+    // Simples = soma de cada componente de valor × sua alíquota:
+    // saída NF-e (e 2ª saída, ex.: SEM SUB / COM SUB) + NFC-e (coluna D)
+    // + CTE/recibo, com a alíquota de cada um, + prestador NFS-e (e 2º
+    // prestador, ex.: COM RET.) × alíquota NFS-e + extras NF-e (SEM, MAQ.).
+    // No layout padrão todas as alíquotas NF-e são a mesma coluna (F),
+    // então o resultado é idêntico ao cálculo anterior.
     // (texto como "X" vale 0 e não entra na soma)
     const r = sh.getRange(linha, 1, 1, sh.getMaxColumns()).getValues()[0];
     const n = x => typeof x === 'number' ? x : 0;
     const g = c => c ? n(r[c - 1]) : 0;
+    const termo = (col, aliqCol) => col ? g(col) * (aliqCol ? n(r[aliqCol - 1]) : 0) : 0;
     let nfce = 0;
-    const sn = nfce_(false);
-    if (sn) {
-      const lr = linhaPorCod_(sn, cod, false);
-      if (lr > 0) nfce = n(sn.getRange(lr, 2 + mes).getValue());
+    if (m.nfce) {
+      nfce = g(m.nfce);
+    } else {
+      const sn = nfce_(false);
+      if (sn) {
+        const lr = linhaPorCod_(sn, cod, false);
+        if (lr > 0) nfce = n(sn.getRange(lr, 2 + mes).getValue());
+      }
     }
-    let aliq = 0;
-    for (const c of m.aliqNf) if (typeof r[c - 1] === 'number') { aliq = r[c - 1]; break; }
-    const simples = Math.round(((g(m.sai) + nfce + g(m.cte)) * aliq + g(m.pres) * g(m.aliqS)) * 100) / 100;
+    const simples = Math.round((termo(m.sai, m.aliqSai) + termo(m.sai2, m.aliqSai2)
+      + nfce * (m.aliqNfce ? n(r[m.aliqNfce - 1]) : 0) + termo(m.cte, m.aliqCte)
+      + m.nfExtras.reduce((s, e) => s + termo(e.col, e.aliq), 0)
+      + termo(m.pres, m.aliqS) + termo(m.pres2, m.aliqPres2)) * 100) / 100;
     if (m.simples) {
       const cs = sh.getRange(linha, m.simples);
       if (cs.getFormula()) pulados.push(cs.getA1Notation()); else cs.setValue(simples);
@@ -283,14 +413,24 @@ function criarEmpresa(d) {
     const t = d.tipos || {};
     const m = lerMapa_(novo);
     ['ent', 'sai', 'cte', 'tom', 'pres', 'reinf', 'sint'].forEach(k => { if (!t[k] && m[k]) novo.hideColumns(m[k]); });
+    if (!t.sai && m.sai2) novo.hideColumns(m.sai2);
+    if (!t.pres && m.pres2) novo.hideColumns(m.pres2);
+    if (!t.nfce && m.nfce) novo.hideColumns(m.nfce);
     if (!t.sai && !t.cte && !t.nfce) m.aliqNf.forEach(c => novo.hideColumns(c));
     if (!t.pres && m.aliqS) novo.hideColumns(m.aliqS);
 
-    if (!t.nfce) {
-      const sn = nfce_(true);
-      if (sn.getMaxColumns() < 14) sn.insertColumnsAfter(sn.getMaxColumns(), 14 - sn.getMaxColumns());
-      const r = linhaPorCod_(sn, cod, true);
-      sn.getRange(r, 14).setValue(true);
+    // Sem NFC-e: a coluna de NFC-e da própria aba já foi oculta acima.
+    // A aba auxiliar NFCe não é criada — só se marca o flag nela caso
+    // ela já exista (compatibilidade com o modelo antigo).
+    if (!t.nfce && !m.nfce) {
+      const sn = nfce_(false);
+      if (sn) {
+        const r = linhaPorCod_(sn, cod, false);
+        if (r > 0) {
+          if (sn.getMaxColumns() < 14) sn.insertColumnsAfter(sn.getMaxColumns(), 14 - sn.getMaxColumns());
+          sn.getRange(r, 14).setValue(true);
+        }
+      }
     }
     if (String(d.obs || '').trim()) {
       const so = obs_(true);

@@ -317,6 +317,11 @@ function renderEmpresa() {
   ligarObs();
 
   const l = E.meses[mes];
+  // Componentes que o formulário não edita (2ª saída, 2º prestador,
+  // valores NF-e extras) já vêm somados em l.extra; a alíquota do CTE
+  // pode ser diferente da alíquota da saída (ex.: 74, 76, 145, 182).
+  const extraSimples = typeof l.extra === 'number' ? l.extra : 0;
+  const aliqCteDec = typeof l.aliqcte === 'number' ? l.aliqcte : null;
   const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint) };
   Object.keys(IDS).forEach(k => $(IDS[k]).value = ini[k]);
 
@@ -365,7 +370,8 @@ function renderEmpresa() {
 
   const calc = () => {
     const v = id => num($(id).value);
-    const s = (v('fsai') + v('fnfce') + v('fcte')) * v('faliq') / 100 + v('fpres') * v('faliqs') / 100;
+    const aliqCte = aliqCteDec != null ? aliqCteDec : v('faliq') / 100;
+    const s = (v('fsai') + v('fnfce')) * v('faliq') / 100 + v('fcte') * aliqCte + v('fpres') * v('faliqs') / 100 + extraSimples;
     simplesAtual = Math.round(s * 100) / 100;
     $('simples').textContent = dinheiro(simplesAtual);
   };
