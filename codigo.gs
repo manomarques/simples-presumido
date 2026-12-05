@@ -215,8 +215,10 @@ function getGeral() {
 }
 
 // ---- Tela da empresa ——
+// B2: aba inexistente (renomeada/excluída) — erro claro em vez de TypeError.
 function getEmpresa(aba) {
   const sh = planilha_().getSheetByName(aba);
+  if (!sh) throw new Error('Aba não encontrada: ' + aba);
   const nc = Math.min(MAX_COLS, sh.getMaxColumns());
   const v = sh.getRange(1, 1, Math.min(27, sh.getMaxRows()), nc).getValues();
   const m = mapa_(v);
@@ -294,6 +296,7 @@ function salvarMes(aba, mes, dados) {
   lock.waitLock(10000);
   try {
     const sh = planilha_().getSheetByName(aba);
+    if (!sh) throw new Error('Aba não encontrada: ' + aba); // B2
     const m = lerMapa_(sh);
     const linha = LINHA_JAN + mes;
     const cod = String(sh.getRange('A3').getValue()).trim();
@@ -306,7 +309,12 @@ function salvarMes(aba, mes, dados) {
     const novos = {};
     Object.keys(dados).forEach(k => { if (TIPOS[k]) novos[k] = converter_(TIPOS[k], dados[k]); });
 
+    // B1: puladosCampos diz ao frontend QUAL campo foi pulado por ter
+    // fórmula, para ele não marcar o campo como salvo. 'simples' indica
+    // que a célula do Simples tem fórmula e o valor calculado não foi
+    // gravado (a fórmula da planilha vale e não é alterada).
     const pulados = [];
+    const puladosCampos = [];
     Object.keys(novos).forEach(k => {
       if (k === 'nfce') {
         if (m.nfce) {
@@ -314,7 +322,7 @@ function salvarMes(aba, mes, dados) {
           // fórmula do Simples da planilha lê. A aba auxiliar só é usada
           // quando a aba não tem coluna de NFC-e — e nunca é criada aqui.
           const cel = sh.getRange(linha, m.nfce);
-          if (cel.getFormula()) { pulados.push(cel.getA1Notation()); return; }
+          if (cel.getFormula()) { pulados.push(cel.getA1Notation()); puladosCampos.push('nfce'); return; }
           if (novos[k] === '') cel.clearContent(); else cel.setValue(novos[k]);
         } else {
           const s = nfce_(false);
@@ -327,7 +335,7 @@ function salvarMes(aba, mes, dados) {
       }
       (colunas[k] || []).forEach(c => {
         const cel = sh.getRange(linha, c);
-        if (cel.getFormula()) { pulados.push(cel.getA1Notation()); return; } // nunca apaga fórmula
+        if (cel.getFormula()) { pulados.push(cel.getA1Notation()); puladosCampos.push(k); return; } // nunca apaga fórmula
         if (novos[k] === '') cel.clearContent(); else cel.setValue(novos[k]);
       });
     });
@@ -359,11 +367,11 @@ function salvarMes(aba, mes, dados) {
       + termo(m.pres, m.aliqS) + termo(m.pres2, m.aliqPres2)) * 100) / 100;
     if (m.simples) {
       const cs = sh.getRange(linha, m.simples);
-      if (cs.getFormula()) pulados.push(cs.getA1Notation()); else cs.setValue(simples);
+      if (cs.getFormula()) { pulados.push(cs.getA1Notation()); puladosCampos.push('simples'); } else cs.setValue(simples);
     }
 
     CacheService.getScriptCache().remove('empresas3');
-    return { pulados: pulados, simples: simples };
+    return { pulados: pulados, puladosCampos: puladosCampos, simples: simples };
   } finally {
     lock.releaseLock();
   }

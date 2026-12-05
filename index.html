@@ -116,6 +116,11 @@ const IDS = { ent:'fent', sai:'fsai', nfce:'fnfce', cte:'fcte', aliq:'faliq', to
 const ID2K = {}; Object.keys(IDS).forEach(k => ID2K[IDS[k]] = k);
 const TIPOS = [['ent','NF-e entradas'],['sai','NF-e saídas'],['nfce','NFC-e (saída)'],['cte','CTE / Recibo'],['tom','NFS-e tomados'],['pres','NFS-e prestados'],['reinf','REINF'],['sint','Sintegra']];
 let D = null, E = null, aba = null, pagina = 'geral', mudancasFn = null, mes = (new Date().getMonth() + 11) % 12;
+// B4: guarda de concorrência — cada pedido de empresa ganha um número de
+// sequência; respostas de pedidos antigos são ignoradas.
+let seqEmpresa = 0, carregandoEmpresa = false;
+// B1: rótulos dos campos, para avisar qual campo tem fórmula na planilha.
+const ROTULO_CAMPO = { ent:'Entradas', sai:'Saídas', nfce:'NFC-e', cte:'CTE / Recibo', aliq:'Alíquota', tom:'Tomador', pres:'Prestador', aliqs:'Alíquota NFS-e', reinf:'REINF', pgdas:'PGDAS', sint:'Sintegra' };
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dinheiro = n => typeof n === 'number' ? n.toLocaleString('pt-BR', {style:'currency', currency:'BRL'}) : esc(n);
@@ -132,7 +137,7 @@ function sair() { return !(pagina === 'empresa' && mudancasFn && mudancasFn()) |
 
 $('mes').innerHTML = MESES.map((m, i) => `<option value="${i}">${m}</option>`).join('');
 $('mes').value = mes;
-$('mes').onchange = () => { if (!sair()) { $('mes').value = mes; return; } mes = Number($('mes').value); render(); };
+$('mes').onchange = () => { if (carregandoEmpresa) { $('mes').value = mes; return; } if (!sair()) { $('mes').value = mes; return; } mes = Number($('mes').value); render(); };
 $('aGeral').onclick = () => ir('geral');
 $('aEmp').onclick = () => ir('empresa');
 $('nova').onclick = () => abrirNova();
@@ -232,9 +237,27 @@ function abrirNova() {
 
 /* ---------- Página 2: Empresa ————— */
 function abrirEmpresa(a) {
+  if (!a) return false;
   if (!sair()) return false;
-  aba = a; mudancasFn = null; $('tela').className = ''; $('tela').innerHTML = '<div class="vazio">Carregando…</div>';
-  google.script.run.withSuccessHandler(e => { E = e; render(); }).withFailureHandler(erro).getEmpresa(a);
+  // B4: guarda de concorrência — só a resposta do pedido mais recente vale.
+  const pedido = ++seqEmpresa;
+  const abaAnterior = aba, empresaAnterior = E;
+  aba = a; mudancasFn = null; carregandoEmpresa = true;
+  $('tela').className = ''; $('tela').innerHTML = '<div class="vazio">Carregando…</div>';
+  google.script.run.withSuccessHandler(e => {
+    if (pedido !== seqEmpresa || a !== aba) return; // resposta de empresa que já não é a atual — ignora
+    carregandoEmpresa = false;
+    E = e; if (pagina === 'empresa') render();
+  }).withFailureHandler(e => {
+    if (pedido !== seqEmpresa || a !== aba) return; // já houve outro pedido depois — não restaura por cima dele
+    carregandoEmpresa = false;
+    // B2: aba inexistente (ou outro erro ao carregar) — não deixa a tela
+    // presa em "Carregando…": volta para a empresa anterior, se houver,
+    // senão mostra o seletor com a mensagem de erro.
+    erro(e);
+    aba = abaAnterior; E = empresaAnterior;
+    if (pagina === 'empresa') renderEmpresa();
+  }).getEmpresa(a);
   return true;
 }
 function seletor() {
@@ -339,11 +362,23 @@ function renderEmpresa() {
     return (!pNeed || feitoOk(p)) && (!sNeed || feitoOk(s));
   };
 
-  let salvando = false, fila = false, simplesAtual = 0;
+  // B1: campos cuja célula tem fórmula na planilha — o backend pula a
+  // gravação; o aviso fica visível no status até a correção ser feita
+  // na planilha (não some com o toast de 3,2 s).
+  let salvando = false, fila = false, simplesAtual = 0, formulaBloq = [], simplesFormula = false;
   const status = () => {
     const n = Object.keys(mudancas()).length;
-    $('st').textContent = salvando ? 'Salvando…' : n ? (completo() ? 'Alterado: salva ao sair do campo' : 'Não salvo: marque PGDAS e Sintegra como feito') : 'Salvo';
-    $('st').className = 'st' + (n && !salvando ? ' alerta' : '');
+    if (salvando) { $('st').textContent = 'Salvando…'; $('st').className = 'st'; return; }
+    if (formulaBloq.length || simplesFormula) {
+      const partes = [];
+      if (formulaBloq.length) partes.push(formulaBloq.map(k => ROTULO_CAMPO[k] || k).join(', ') + ' tem fórmula na planilha — altere direto na planilha');
+      if (simplesFormula) partes.push('Simples com fórmula — valor calculado não gravado');
+      $('st').textContent = 'Não salvo: ' + partes.join('; ');
+      $('st').className = 'st alerta';
+      return;
+    }
+    $('st').textContent = n ? (completo() ? 'Alterado: salva ao sair do campo' : 'Não salvo: marque PGDAS e Sintegra como feito') : 'Salvo';
+    $('st').className = 'st' + (n ? ' alerta' : '');
   };
   const salvar = () => {
     if (salvando) { fila = true; return; }
@@ -353,10 +388,20 @@ function renderEmpresa() {
     salvando = true; status();
     google.script.run.withSuccessHandler(r => {
       salvando = false;
-      Object.keys(dados).forEach(k => { ini[k] = dados[k]; });
+      // B1: só os campos gravados de fato passam a ser o valor inicial.
+      // Os pulados por fórmula voltam ao valor real da planilha e NÃO
+      // são marcados como salvos (o status continua em alerta).
+      const puladosCampos = (r && r.puladosCampos) || [];
+      simplesFormula = puladosCampos.indexOf('simples') >= 0;
+      formulaBloq = puladosCampos.filter(k => k !== 'simples');
+      Object.keys(dados).forEach(k => { if (puladosCampos.indexOf(k) < 0) ini[k] = dados[k]; });
+      formulaBloq.forEach(k => { const el = $(IDS[k]); if (el) el.value = ini[k]; });
+      calc();
       if (pagina === 'empresa' && E && E.aba === abaS && mes === mesS) {
-        $('simples').textContent = dinheiro(r.simples);
-        aviso(r.pulados.length ? 'Salvo. Células com fórmula não alteradas: ' + r.pulados.join(', ') : 'Salvo. Simples: ' + dinheiro(r.simples));
+        // Se o Simples tem fórmula, o valor calculado não é apresentado
+        // como salvo — a tabela recarregada mostra o valor da fórmula.
+        if (!simplesFormula) $('simples').textContent = dinheiro(r.simples);
+        aviso(r.pulados.length ? 'Salvo (parcial). Células com fórmula não alteradas: ' + r.pulados.join(', ') : 'Salvo. Simples: ' + dinheiro(r.simples));
         google.script.run.withSuccessHandler(e => {
           if (pagina === 'empresa' && E && E.aba === abaS) { E = e; $('tab').innerHTML = tabelaHtml(); }
         }).getEmpresa(abaS);
