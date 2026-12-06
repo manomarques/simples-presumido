@@ -42,6 +42,11 @@
 
   /* Empresa */
   .linha { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .cab-empresa { margin-bottom:12px; }
+  .linha-empresa { display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; }
+  .cod-empresa { background:var(--tinta); color:#fff; border-radius:8px; padding:4px 12px; font-size:30px; font-weight:800; line-height:1.2; }
+  .nome-empresa { font-size:30px; font-weight:800; }
+  .cnpj-empresa { font-size:15px; color:#5c6e6a; text-align:center; margin-top:4px; }
   .linha input[type=text] { min-width:280px; font-weight:600; }
   .btn { border:1px solid var(--linha); background:#fff; border-radius:8px; padding:7px 12px; color:var(--tinta); font-weight:600; }
   .btn.pri { background:var(--tinta); color:#fff; border-color:var(--tinta); }
@@ -320,7 +325,7 @@ function renderEmpresa() {
     return ligarSeletor();
   }
   $('tela').innerHTML = seletor() + `
-    <div class="linha"><b style="font-size:20px">${esc(E.nome)}</b><span>${esc(E.cnpj)}</span></div>
+    <div class="cab-empresa"><div class="linha-empresa"><span class="cod-empresa">${esc(E.cod)}</span><b class="nome-empresa">${esc(E.nome)}</b></div><div class="cnpj-empresa">${esc(E.cnpj)}</div></div>
     <div class="painel" id="tab">${tabelaHtml()}</div>
     <div class="painel"><div class="cab"><b>Lançar em ${MESES[mes].toLowerCase()}</b><span id="st" class="st"></span></div>
       <div class="form">
