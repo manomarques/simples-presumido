@@ -65,6 +65,7 @@
   .cab { display:flex; justify-content:space-between; align-items:center; gap:10px; }
   .st { font-size:12px; color:#5c6e6a; }
   .st.alerta { color:#9a6200; font-weight:600; }
+  .cidade { font-size:12px; font-weight:600; color:#5c6e6a; background:#eef1f0; padding:3px 10px; border-radius:999px; white-space:nowrap; }
   .form { display:flex; flex-wrap:nowrap; gap:10px; align-items:flex-end; overflow-x:auto; margin-top:10px; padding-bottom:6px; }
   .grupo { flex:none; }
   .grupo.nfe, .grupo.nfs { padding:7px 6px 4px; border-radius:8px; }
@@ -310,13 +311,15 @@ function obsHtml(edit) {
     ? `<textarea id="obsTxt" rows="7">${esc(t)}</textarea><div class="dir"><button class="btn" id="obsCan">Cancelar</button><button class="btn pri" id="obsSal">Salvar observações</button></div>`
     : `<div class="obs">${t.trim() ? esc(t) : 'Sem observações.'}</div><div class="dir"><button class="btn" id="obsEd">Editar observações</button></div>`;
 }
+// Cidade da empresa, lida da linha "CIDADE: ..." das observações.
+const cidade = () => { const t = E.obsEditada != null ? E.obsEditada : E.obs.join('\n'); const m = t.match(/CIDADE:\s*([^\n\r]+)/i); return m ? m[1].trim() : ''; };
 function ligarObs() {
   const ed = $('obsEd'), ca = $('obsCan'), sa = $('obsSal');
   if (ed) ed.onclick = () => { $('obsBox').innerHTML = obsHtml(true); ligarObs(); $('obsTxt').focus(); };
   if (ca) ca.onclick = () => { $('obsBox').innerHTML = obsHtml(false); ligarObs(); };
   if (sa) sa.onclick = () => {
     const t = $('obsTxt').value; sa.disabled = true;
-    google.script.run.withSuccessHandler(() => { E.obsEditada = t; $('obsBox').innerHTML = obsHtml(false); ligarObs(); aviso('Observações salvas'); })
+    google.script.run.withSuccessHandler(() => { E.obsEditada = t; $('obsBox').innerHTML = obsHtml(false); ligarObs(); const cc = $('cidadeChip'); if (cc) cc.textContent = 'Cidade: ' + (cidade() || '—'); aviso('Observações salvas'); })
       .withFailureHandler(e => { sa.disabled = false; erro(e); }).salvarObs(E.cod, t);
   };
 }
@@ -330,7 +333,7 @@ function renderEmpresa() {
   }
   $('tela').innerHTML = seletor() + `
     <div class="painel" id="tab">${tabelaHtml()}</div>
-    <div class="painel"><div class="cab"><b>Lançar em ${MESES[mes].toLowerCase()}</b><span id="st" class="st"></span></div>
+    <div class="painel"><div class="cab"><span id="st" class="st"></span></div>
       <div class="form">
         ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', 'Saídas'))}
         ${gr('', 'NFC-e', cp('fnfce', 'Saída'))}
@@ -343,7 +346,7 @@ function renderEmpresa() {
         ${gr('', 'PGDAS', ck('pgdas'))}
         ${gr('', 'Sintegra', ck('sint'))}
       </div></div>
-    <div class="painel"><b>Observações</b><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
+    <div class="painel"><div class="cab"><b>Observações</b><span class="cidade" id="cidadeChip">Cidade: ${esc(cidade() || '—')}</span></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
   ligarSeletor();
   ligarObs();
 
@@ -376,17 +379,19 @@ function renderEmpresa() {
   let salvando = false, fila = false, simplesAtual = 0, formulaBloq = [], simplesFormula = false;
   const status = () => {
     const n = Object.keys(mudancas()).length;
-    if (salvando) { $('st').textContent = 'Salvando…'; $('st').className = 'st'; return; }
+    if (salvando) { $('st').textContent = 'Salvando…'; $('st').className = 'st'; $('st').style.display = ''; return; }
     if (formulaBloq.length || simplesFormula) {
       const partes = [];
       if (formulaBloq.length) partes.push(formulaBloq.map(k => ROTULO_CAMPO[k] || k).join(', ') + ' tem fórmula na planilha — altere direto na planilha');
       if (simplesFormula) partes.push('Simples com fórmula — valor calculado não gravado');
       $('st').textContent = 'Não salvo: ' + partes.join('; ');
       $('st').className = 'st alerta';
+      $('st').style.display = '';
       return;
     }
     $('st').textContent = n ? (completo() ? 'Alterado: salva ao sair do campo' : 'Não salvo: marque PGDAS e Sintegra como feito') : 'Salvo';
     $('st').className = 'st' + (n ? ' alerta' : '');
+    $('st').style.display = $('st').textContent === 'Salvo' ? 'none' : '';
   };
   const salvar = () => {
     if (salvando) { fila = true; return; }
