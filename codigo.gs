@@ -273,7 +273,17 @@ function getEmpresa(aba) {
     const t = m.aliqNf.map(c => r[c - 1]).filter(x => x !== '');
     return t.length ? t[0] : '';
   };
-  const ativo = c => !!c && !sh.isColumnHiddenByUser(c);
+  // Coluna com "X" nos 12 meses: não se aplica a esta empresa — o campo
+  // fica desativado no formulário (ex.: 101 – UP CELL tem CTE, Tomador,
+  // Prestador, Alíquota NFS-e e REINF só com X, enquanto o NFC-e dela
+  // nem existe como coluna).
+  const todosX = c => { if (!c) return false; for (let i = 0; i < 12; i++) { if (String(v[4 + i][c - 1]).trim().toUpperCase() !== 'X') return false; } return true; };
+  const ativo = c => !!c && !sh.isColumnHiddenByUser(c) && !todosX(c);
+  const ativos = { ent: ativo(m.ent), sai: ativo(m.sai), cte: ativo(m.cte), tom: ativo(m.tom), pres: ativo(m.pres),
+    reinf: ativo(m.reinf), pgdas: ativo(m.pgdas), sint: ativo(m.sint),
+    aliq: m.aliqNf.some(ativo), aliqs: ativo(m.aliqS),
+    nfce: !semNfce && (m.nfce ? !sh.isColumnHiddenByUser(m.nfce) : auxNfce) };
+  m.nfExtras.forEach((e, i) => ativos['ex' + i] = ativo(e.col));
   return {
     aba: aba, nome: v[0][0] || aba, cod: cod, cnpj: String(v[16][0]), cidade: cidade,
     meses: MESES.map((_, i) => {
@@ -289,11 +299,11 @@ function getEmpresa(aba) {
         reinf: pega(r, m.reinf), pgdas: pega(r, m.pgdas), sint: pega(r, m.sint),
         sai2: pega(r, m.sai2), pres2: pega(r, m.pres2), aliqcte: pega(r, m.aliqCte), extra: extra };
     }),
-    ativos: { ent: ativo(m.ent), sai: ativo(m.sai), cte: ativo(m.cte), tom: ativo(m.tom), pres: ativo(m.pres),
-      reinf: ativo(m.reinf), pgdas: ativo(m.pgdas), sint: ativo(m.sint),
-      aliq: m.aliqNf.some(ativo), aliqs: ativo(m.aliqS),
-      nfce: !semNfce && (m.nfce ? !sh.isColumnHiddenByUser(m.nfce) : auxNfce) },
+    ativos: ativos,
     nfce: nfce,
+    // Componentes NF-e extras (ex.: MAQ. na 101): valores por mês, para
+    // aparecerem na tabela e no formulário em vez de só somarem no Simples.
+    extras: m.nfExtras.map(e => ({ rotulo: String(v[3][e.col - 1] || v[2][e.col - 1] || 'Extra'), col: e.col, valores: MESES.map((_, i) => pega(v[4 + i], e.col)), aliqVal: MESES.map((_, i) => { const x = e.aliq ? v[4 + i][e.aliq - 1] : 0; return typeof x === 'number' ? x : 0; }) })),
     obs: obs,
     obsEditada: obsEditada
   };
@@ -315,8 +325,9 @@ function salvarMes(aba, mes, dados) {
       pgdas: m.pgdas ? [m.pgdas] : [], sint: m.sint ? [m.sint] : [],
       aliq: m.aliqSai ? [m.aliqSai] : [], aliqs: m.aliqS ? [m.aliqS] : []
     };
+    m.nfExtras.forEach((e, i) => colunas['ex' + i] = [e.col]);
     const novos = {};
-    Object.keys(dados).forEach(k => { if (TIPOS[k]) novos[k] = converter_(TIPOS[k], dados[k]); });
+    Object.keys(dados).forEach(k => { const tipo = TIPOS[k] || (k.indexOf('ex') === 0 ? 'num' : null); if (tipo) novos[k] = converter_(tipo, dados[k]); });
 
     // B1: puladosCampos diz ao frontend QUAL campo foi pulado por ter
     // fórmula, para ele não marcar o campo como salvo. 'simples' indica

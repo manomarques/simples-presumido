@@ -295,12 +295,13 @@ function ligarSeletor() {
 function pill(v) { return vazio(v) ? '' : `<span class="chip">${esc(v)}</span>`; }
 function linhaTab(l, i) {
   const m = dinheiro;
-  return `<tr class="${i === mes ? 'atual' : ''}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${m(E.nfce[i])}</td><td>${m(l.cte)}</td><td>${pct(l.aliq)}</td><td>${m(l.tom)}</td><td>${m(l.pres)}</td><td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
+  const ex = (E.extras || []).map(x => `<td>${m(x.valores[i])}</td>`).join('');
+  return `<tr class="${i === mes ? 'atual' : ''}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td>${ex}<td>${m(E.nfce[i])}</td><td>${m(l.cte)}</td><td>${pct(l.aliq)}</td><td>${m(l.tom)}</td><td>${m(l.pres)}</td><td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
 }
-const tabelaHtml = () => `<table>
-  <tr><th rowspan="2">Mês</th><th colspan="2" class="g nfe">NF-e</th><th rowspan="2">Saída NFC-e</th><th rowspan="2">CTE / Recibo</th><th rowspan="2">Alíq.</th><th colspan="2" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
-  <tr><th class="g nfe">Entradas</th><th class="g nfe">Saídas</th><th class="g nfs">Tomador</th><th class="g nfs">Prestador</th></tr>
-  ${E.meses.map(linhaTab).join('')}</table>`;
+const tabelaHtml = () => { const ex = E.extras || []; const exTh = ex.map(x => `<th class="g nfe">${esc(x.rotulo)}</th>`).join(''); return `<table>
+  <tr><th rowspan="2">Mês</th><th colspan="${2 + ex.length}" class="g nfe">NF-e</th><th rowspan="2">Saída NFC-e</th><th rowspan="2">CTE / Recibo</th><th rowspan="2">Alíq.</th><th colspan="2" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
+  <tr><th class="g nfe">Entradas</th><th class="g nfe">Saídas</th>${exTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th></tr>
+  ${E.meses.map(linhaTab).join('')}</table>`; };
 
 const off = id => E.ativos[ID2K[id]] === false;
 const cp = (id, rot) => `<div class="cp"><label for="${id}">${rot}</label><input type="text" id="${id}" autocomplete="off" ${off(id) ? 'disabled title="Esta empresa não tem essa coluna"' : ''}></div>`;
@@ -350,6 +351,7 @@ function renderEmpresa() {
     <div class="painel"><div class="cab"><span id="st" class="st"></span></div>
       <div class="form">
         ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', 'Saídas'))}
+        ${(E.extras || []).map((x, i) => gr('', x.rotulo, cp('fex' + i, 'Valor'))).join('')}
         ${gr('', 'NFC-e', cp('fnfce', 'Saída'))}
         ${gr('', 'CTE / Recibo', cp('fcte', 'Valor'))}
         ${gr('', 'Alíquota', cp('faliq', '%'))}
@@ -366,12 +368,16 @@ function renderEmpresa() {
   ligarCidade();
 
   const l = E.meses[mes];
-  // Componentes que o formulário não edita (2ª saída, 2º prestador,
-  // valores NF-e extras) já vêm somados em l.extra; a alíquota do CTE
-  // pode ser diferente da alíquota da saída (ex.: 74, 76, 145, 182).
+  // Componentes que o formulário não edita (2ª saída, 2º prestador)
+  // já vêm somados em l.extra; os extras NF-e (ex.: MAQ.) agora têm
+  // campo próprio. A alíquota do CTE pode ser diferente da alíquota
+  // da saída (ex.: 74, 76, 145, 182).
   const extraSimples = typeof l.extra === 'number' ? l.extra : 0;
   const aliqCteDec = typeof l.aliqcte === 'number' ? l.aliqcte : null;
+  // Componentes NF-e extras (ex.: MAQ. na 101) viram campos do formulário.
+  (E.extras || []).forEach((x, i) => { IDS['ex' + i] = 'fex' + i; ID2K['fex' + i] = 'ex' + i; ROTULO_CAMPO['ex' + i] = x.rotulo; });
   const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint) };
+  (E.extras || []).forEach((x, i) => ini['ex' + i] = mF(x.valores[mes]));
   Object.keys(IDS).forEach(k => $(IDS[k]).value = ini[k]);
 
   const mudancas = () => { const d = {}; Object.keys(IDS).forEach(k => { const v = $(IDS[k]).value; if (v !== ini[k]) d[k] = v; }); return d; };
@@ -444,7 +450,12 @@ function renderEmpresa() {
   const calc = () => {
     const v = id => num($(id).value);
     const aliqCte = aliqCteDec != null ? aliqCteDec : v('faliq') / 100;
-    const s = (v('fsai') + v('fnfce')) * v('faliq') / 100 + v('fcte') * aliqCte + v('fpres') * v('faliqs') / 100 + extraSimples;
+    // Extras (ex.: MAQ.) usam o valor atual do campo × sua alíquota do mês;
+    // sem os dados novos do backend, vale o extra já somado no carregamento.
+    const extrasCalc = (E.extras || []).length
+      ? (E.extras || []).reduce((s, x, i) => s + v('fex' + i) * (x.aliqVal[mes] || 0), 0)
+      : extraSimples;
+    const s = (v('fsai') + v('fnfce')) * v('faliq') / 100 + v('fcte') * aliqCte + v('fpres') * v('faliqs') / 100 + extrasCalc;
     simplesAtual = Math.round(s * 100) / 100;
     $('simples').textContent = dinheiro(simplesAtual);
   };
