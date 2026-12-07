@@ -6,7 +6,8 @@ const MESES = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO',
 const LINHA_JAN = 5;   // janeiro está na linha 5 de cada aba de empresa
 const MAX_COLS = 30;   // lê até a coluna AD
 const TIPOS = { ent: 'num', sai: 'num', aliq: 'pct', cte: 'num', tom: 'num', pres: 'num',
-  aliqs: 'pct', reinf: 'mix', pgdas: 'txt', sint: 'txt', nfce: 'num' };
+  aliqs: 'pct', reinf: 'mix', pgdas: 'txt', sint: 'txt', nfce: 'num', aliqcte: 'pct' };
+for (let i = 0; i < 10; i++) TIPOS['exaliq' + i] = 'pct'; // alíquota de cada extra
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
@@ -284,6 +285,12 @@ function getEmpresa(aba) {
     aliq: m.aliqNf.some(ativo), aliqs: ativo(m.aliqS),
     nfce: !semNfce && (m.nfce ? !sh.isColumnHiddenByUser(m.nfce) : auxNfce) };
   m.nfExtras.forEach((e, i) => ativos['ex' + i] = ativo(e.col));
+  // Alíquota de cada extra desativa junto com o componente; a alíquota
+  // do CTE desativa junto com o CTE. Ordem dos extras: NF-e, 2ª saída, 2º prestador.
+  m.nfExtras.forEach((e, i) => ativos['exaliq' + i] = ativo(e.col));
+  if (m.sai2) ativos['exaliq' + m.nfExtras.length] = ativo(m.sai2);
+  if (m.pres2) ativos['exaliq' + (m.nfExtras.length + (m.sai2 ? 1 : 0))] = ativo(m.pres2);
+  ativos['aliqcte'] = ativo(m.cte);
   return {
     aba: aba, nome: v[0][0] || aba, cod: cod, cnpj: String(v[16][0]), cidade: cidade,
     meses: MESES.map((_, i) => {
@@ -310,9 +317,9 @@ function getEmpresa(aba) {
     extras: (() => {
       const rot = c => String(v[3][c - 1] || v[2][c - 1] || 'Extra');
       const val = (c, aliq) => ({ valores: MESES.map((_, i) => pega(v[4 + i], c)), aliqVal: MESES.map((_, i) => { const x = aliq ? v[4 + i][aliq - 1] : 0; return typeof x === 'number' ? x : 0; }) });
-      const lista = m.nfExtras.map(e => Object.assign({ rotulo: rot(e.col), col: e.col, grupo: 'nf' }, val(e.col, e.aliq)));
-      if (m.sai2) lista.push(Object.assign({ rotulo: rot(m.sai2), col: m.sai2, grupo: 'nf' }, val(m.sai2, m.aliqSai2)));
-      if (m.pres2) lista.push(Object.assign({ rotulo: rot(m.pres2), col: m.pres2, grupo: 'nfs' }, val(m.pres2, m.aliqPres2)));
+      const lista = m.nfExtras.map(e => Object.assign({ rotulo: rot(e.col), col: e.col, grupo: 'nf', chave: 'extra' }, val(e.col, e.aliq)));
+      if (m.sai2) lista.push(Object.assign({ rotulo: rot(m.sai2), col: m.sai2, grupo: 'nf', chave: 'sai2' }, val(m.sai2, m.aliqSai2)));
+      if (m.pres2) lista.push(Object.assign({ rotulo: rot(m.pres2), col: m.pres2, grupo: 'nfs', chave: 'pres2' }, val(m.pres2, m.aliqPres2)));
       return lista;
     })(),
     obs: obs,
@@ -334,10 +341,13 @@ function salvarMes(aba, mes, dados) {
       ent: m.ent ? [m.ent] : [], sai: m.sai ? [m.sai] : [], cte: m.cte ? [m.cte] : [],
       tom: m.tom ? [m.tom] : [], pres: m.pres ? [m.pres] : [], reinf: m.reinf ? [m.reinf] : [],
       pgdas: m.pgdas ? [m.pgdas] : [], sint: m.sint ? [m.sint] : [],
-      aliq: m.aliqSai ? [m.aliqSai] : [], aliqs: m.aliqS ? [m.aliqS] : []
+      aliq: m.aliqSai ? [m.aliqSai] : [], aliqs: m.aliqS ? [m.aliqS] : [],
+      aliqcte: m.aliqCte ? [m.aliqCte] : []
     };
     // Mesma ordem dos extras do getEmpresa: extras NF-e, 2ª saída, 2º prestador.
     m.nfExtras.map(e => e.col).concat(m.sai2 ? [m.sai2] : [], m.pres2 ? [m.pres2] : []).forEach((c, i) => colunas['ex' + i] = [c]);
+    // Alíquotas dos extras, na mesma ordem.
+    m.nfExtras.map(e => e.aliq).concat(m.sai2 ? [m.aliqSai2] : [], m.pres2 ? [m.aliqPres2] : []).forEach((c, i) => colunas['exaliq' + i] = c ? [c] : []);
     const novos = {};
     Object.keys(dados).forEach(k => { const tipo = TIPOS[k] || (k.indexOf('ex') === 0 ? 'num' : null); if (tipo) novos[k] = converter_(tipo, dados[k]); });
 
