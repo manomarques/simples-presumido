@@ -42,11 +42,12 @@
 
   /* Empresa */
   .linha { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
-  .cab-empresa { margin-bottom:6px; position:sticky; top:0; z-index:5; background:var(--fundo); padding:2px 0 6px; }
+  .cab-empresa { margin-bottom:6px; }
+  .cab-topo { position:sticky; top:0; z-index:5; background:var(--fundo); padding:4px 0; }
   .linha-empresa { display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; }
   .cod-empresa { background:var(--tinta); color:#fff; border-radius:8px; padding:4px 12px; font-size:30px; font-weight:800; line-height:1.2; }
   .nome-empresa { font-size:30px; font-weight:800; }
-  .cnpj-empresa { font-size:15px; color:#5c6e6a; text-align:center; margin-top:4px; }
+  .cnpj-empresa { font-size:15px; color:#5c6e6a; text-align:center; margin-top:0; }
   .linha input[type=text] { min-width:280px; font-weight:600; }
   .btn { border:1px solid var(--linha); background:#fff; border-radius:8px; padding:7px 12px; color:var(--tinta); font-weight:600; }
   .btn.pri { background:var(--tinta); color:#fff; border-color:var(--tinta); }
@@ -266,21 +267,24 @@ function abrirEmpresa(a) {
   return true;
 }
 function seletor() {
-  return `<div class="linha">
+  const info = (E && E.aba === aba) ? `<span class="cod-empresa">${esc(E.cod)}</span><b class="nome-empresa">${esc(E.nome)}</b><span class="cnpj-empresa">${esc(E.cnpj)}</span>` : '';
+  return `<div class="linha cab-topo">
     <button class="btn" id="ant" aria-label="Empresa anterior">‹</button>
+    ${info}
     <input type="text" id="sel" list="lista" placeholder="Digite o nome ou código da empresa" autocomplete="off">
     <datalist id="lista">${D.empresas.map(e => `<option value="${esc(rotulo(e))}">`).join('')}</datalist>
     <button class="btn" id="prox" aria-label="Próxima empresa">›</button></div>`;
 }
 function ligarSeletor() {
   const sel = $('sel'), cur = D.empresas.find(e => e.aba === aba), idx = D.empresas.indexOf(cur);
-  sel.value = cur ? rotulo(cur) : '';
+  const comInfo = !!(E && E.aba === aba);
+  sel.value = comInfo ? '' : (cur ? rotulo(cur) : '');
   sel.onfocus = () => { sel.value = ''; };
-  sel.onblur = () => { if (!sel.value && cur) sel.value = rotulo(cur); };
+  sel.onblur = () => { if (!sel.value && cur && !comInfo) sel.value = rotulo(cur); };
   sel.onchange = () => {
     const t = sel.value.trim().toLowerCase();
     const achou = D.empresas.find(e => rotulo(e).toLowerCase() === t) || D.empresas.find(e => String(e.cod) === t);
-    if (achou) { sel.blur(); if (abrirEmpresa(achou.aba) === false) sel.value = cur ? rotulo(cur) : ''; }
+    if (achou) { sel.blur(); if (abrirEmpresa(achou.aba) === false) sel.value = comInfo ? '' : (cur ? rotulo(cur) : ''); }
   };
   $('ant').onclick = () => idx > 0 && abrirEmpresa(D.empresas[idx - 1].aba);
   $('prox').onclick = () => idx >= 0 && idx < D.empresas.length - 1 && abrirEmpresa(D.empresas[idx + 1].aba);
@@ -324,8 +328,7 @@ function renderEmpresa() {
     $('tela').innerHTML = seletor() + '<div class="vazio">Escolha uma empresa para ver e lançar os valores.</div>';
     return ligarSeletor();
   }
-  $('tela').innerHTML = `
-    <div class="cab-empresa"><div class="linha-empresa"><span class="cod-empresa">${esc(E.cod)}</span><b class="nome-empresa">${esc(E.nome)}</b></div><div class="cnpj-empresa">${esc(E.cnpj)}</div></div>` + seletor() + `
+  $('tela').innerHTML = seletor() + `
     <div class="painel" id="tab">${tabelaHtml()}</div>
     <div class="painel"><div class="cab"><b>Lançar em ${MESES[mes].toLowerCase()}</b><span id="st" class="st"></span></div>
       <div class="form">
