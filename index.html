@@ -301,11 +301,14 @@ function pill(v) { return vazio(v) ? '' : `<span class="chip">${esc(v)}</span>`;
 // difere da alíquota da saída (MAQ. na 101 usa a mesma, então não aparece).
 const difAliqCte = () => (E.meses || []).some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
 const mostraAliqEx = x => x.chave !== 'extra' || (x.aliqVal || []).some((v, i) => (v || 0) !== ((E.meses[i] || {}).aliq || 0));
+// NFC-e só aparece quando a empresa tem (coluna própria ou aba auxiliar);
+// sem ela, some o módulo do formulário e a coluna da tabela (ex.: 182).
+const temNfce = () => !!(E.ativos && E.ativos.nfce);
 function linhaTab(l, i) {
   const m = dinheiro;
   const exNf = (E.extras || []).filter(x => (x.grupo || 'nf') === 'nf').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqEx(x) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
   const exNfs = (E.extras || []).filter(x => x.grupo === 'nfs').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqEx(x) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
-  return `<tr class="${i === mes ? 'atual' : ''}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}<td>${m(E.nfce[i])}</td><td>${m(l.cte)}</td>${difAliqCte() ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
+  return `<tr class="${i === mes ? 'atual' : ''}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${temNfce() ? `<td>${m(E.nfce[i])}</td>` : ''}<td>${m(l.cte)}</td>${difAliqCte() ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
 }
 const tabelaHtml = () => {
   const ex = E.extras || [];
@@ -316,7 +319,7 @@ const tabelaHtml = () => {
   const nNf = 3 + exNf.reduce((s, x) => s + (mostraAliqEx(x) ? 2 : 1), 0); // Entradas, Saídas, Alíq. + extras
   const nNfs = 2 + exNfs.reduce((s, x) => s + (mostraAliqEx(x) ? 2 : 1), 0); // Tomador, Prestador + extras
   return `<table>
-  <tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th><th rowspan="2">Saída NFC-e</th><th rowspan="2">CTE / Recibo</th>${difAliqCte() ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
+  <tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${temNfce() ? '<th rowspan="2">Saída NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${difAliqCte() ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
   <tr><th class="g nfe">Entradas</th><th class="g nfe">Saídas</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>
   ${E.meses.map(linhaTab).join('')}</table>`;
 };
@@ -377,7 +380,7 @@ function renderEmpresa() {
         ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', 'Saídas'))}
         ${gr('', 'Alíquota', cp('faliq', '%'))}
         ${(E.extras || []).map((x, i) => (x.grupo || 'nf') === 'nf' ? gr('', x.rotulo, cp('fex' + i, 'Valor') + (mostraAliqEx(x) ? cp('fexaliq' + i, 'Alíquota %') : '')) : '').join('')}
-        ${gr('', 'NFC-e', cp('fnfce', 'Saída'))}
+        ${temNfce() ? gr('', 'NFC-e', cp('fnfce', 'Saída')) : ''}
         ${gr('', 'CTE / Recibo', cp('fcte', 'Valor'))}
         ${difAliqCte() ? gr('', 'Alíquota CTE', cp('faliqcte', '%')) : ''}
         ${gr('nfs', 'NFS-e', cp('ftom', 'Tomador') + cp('fpres', 'Prestador'))}
@@ -401,9 +404,9 @@ function renderEmpresa() {
   const aliqCteDec = typeof l.aliqcte === 'number' ? l.aliqcte : null;
   const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint), aliqcte:pF(l.aliqcte) };
   (E.extras || []).forEach((x, i) => { ini['ex' + i] = mF(x.valores[mes]); if (mostraAliqEx(x)) ini['exaliq' + i] = pF(x.aliqVal[mes]); });
-  Object.keys(IDS).forEach(k => $(IDS[k]).value = ini[k]);
+  Object.keys(IDS).forEach(k => { const el = $(IDS[k]); if (el) el.value = ini[k]; });
 
-  const mudancas = () => { const d = {}; Object.keys(IDS).forEach(k => { const v = $(IDS[k]).value; if (v !== ini[k]) d[k] = v; }); return d; };
+  const mudancas = () => { const d = {}; Object.keys(IDS).forEach(k => { const el = $(IDS[k]); if (!el) return; const v = el.value; if (v !== ini[k]) d[k] = v; }); return d; };
   mudancasFn = () => Object.keys(mudancas()).length > 0;
   const norm = k => $('f' + k).value.trim().toUpperCase();
   const dispensa = v => v === 'X' || v === 'NT';
@@ -471,7 +474,7 @@ function renderEmpresa() {
   const auto = forcar => { status(); if (!Object.keys(mudancas()).length) return; if (forcar || completo()) salvar(); };
 
   const calc = () => {
-    const v = id => num($(id).value);
+    const v = id => { const el = $(id); return el ? num(el.value) : 0; };
     // Alíquota do CTE: usa o campo quando ele existe, senão o valor da
     // planilha; sem coluna de CTE, vale a alíquota da saída.
     const aliqCte = $('faliqcte') ? v('faliqcte') / 100 : (aliqCteDec != null ? aliqCteDec : v('faliq') / 100);
@@ -487,6 +490,7 @@ function renderEmpresa() {
   };
   Object.keys(IDS).forEach(k => {
     const el = $(IDS[k]);
+    if (!el) return;
     el.addEventListener('input', () => { calc(); status(); });
     el.addEventListener('change', () => auto(false));
   });
