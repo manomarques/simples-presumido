@@ -1,5 +1,5 @@
 // ===== Planilha Simples / Presumido: servidor (Apps Script) =====
-const IGNORAR = ['Geral', 'Controle', 'NFCe', 'Obs', 'MODELO'];
+const IGNORAR = ['Geral', 'Controle', 'NFCe', 'Obs', 'MODELO', 'Prioridade'];
 const IGN_UP = IGNORAR.map(s => s.toUpperCase());
 const MESES = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO',
   'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
@@ -166,6 +166,32 @@ function obs_(criar) {
   }
   return sh;
 }
+// Prioridade (Geral): marca/desmarca a empresa como prioritária, para
+// destacar a linha no Geral. Fica na aba auxiliar Prioridade, criada se
+// não existir — igual à aba Obs.
+function prio_(criar) {
+  let sh = planilha_().getSheetByName('Prioridade');
+  if (!sh && criar) {
+    sh = planilha_().insertSheet('Prioridade');
+    sh.appendRow(['Código', 'Prioridade']);
+  }
+  return sh;
+}
+function marcarPrioridade(cod, ligar) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    cod = String(cod || '').trim();
+    if (!/^\d+$/.test(cod)) throw new Error('Código inválido');
+    const sh = prio_(true);
+    const r = linhaPorCod_(sh, cod, true);
+    sh.getRange(r, 2).setValue(!!ligar);
+    CacheService.getScriptCache().remove('empresas3');
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
 
 // ---- Conversões ——
 function numBR_(txt) {
@@ -193,6 +219,9 @@ function getGeral() {
   let emp = guardado ? JSON.parse(guardado) : null;
   if (!emp) {
     emp = [];
+    const prios = new Set();
+    const ps = prio_(false);
+    if (ps) ps.getDataRange().getValues().forEach((r, i) => { if (i > 0 && r[1] === true) prios.add(String(r[0])); });
     planilha_().getSheets().forEach(sh => {
       const aba = sh.getName();
       if (IGN_UP.indexOf(aba.toUpperCase()) >= 0) return;
@@ -205,6 +234,7 @@ function getGeral() {
       const pega = (i, c) => c ? v[4 + i][c - 1] : '';
       emp.push({
         aba: aba, cod: cod, nome: v[0][0] || aba, cnpj: v[16][0],
+        prio: prios.has(cod),
         pgdas: MESES.map((_, i) => pega(i, m.pgdas)),
         sint: MESES.map((_, i) => pega(i, m.sint))
       });

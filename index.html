@@ -34,6 +34,9 @@
   #grade { flex:1; min-height:0; display:grid; grid-auto-flow:column; gap:2px 10px; align-content:start; font-size:var(--fs,12px); }
   .lin { background:#fff; border-radius:6px; cursor:pointer; }
   .lin:hover { background:#f1f6f4; }
+  .lin.prio { background:#ffedb0; }
+  .lin.prio:hover { background:#ffe08a; }
+  #tela.marcando .lin:hover { outline:2px dashed var(--laranja); outline-offset:-2px; }
   .lin.oculta { visibility:hidden; pointer-events:none; }
   .lin .c { opacity:.65; font-variant-numeric:tabular-nums; }
   .lin .n { white-space:nowrap; text-overflow:ellipsis; font-weight:700; }
@@ -111,7 +114,7 @@
   <h1>Simples / Presumido</h1>
   <div class="abas"><button id="aGeral" class="on">Geral</button><button id="aEmp">Empresa</button></div>
   <select id="mes" aria-label="Mês"></select>
-  <div class="abas" id="filtro"><button id="fTodos" class="on">Todos</button><button id="fPend">Não concluídos</button></div>
+  <div class="abas" id="filtro"><button id="fTodos" class="on">Todos</button><button id="fPend">Não concluídos</button><button id="fPrio" title="Marcar empresas prioritárias">★ Prioridade</button></div>
   <button class="nova" id="nova">+ Nova empresa</button>
   <div class="contadores" id="contadores"></div>
 </header>
@@ -183,6 +186,10 @@ function render() {
 let soPend = false;
 $('fTodos').onclick = () => { soPend = false; render(); };
 $('fPend').onclick = () => { soPend = true; render(); };
+// Modo marcar prioridade: com ele ligado, o clique na linha do Geral
+// pinta/desmarca a empresa em vez de abrir a página dela.
+let marcando = false;
+$('fPrio').onclick = () => { marcando = !marcando; $('fPrio').className = marcando ? 'on' : ''; $('tela').classList.toggle('marcando', marcando); };
 const chip = v => vazio(v) ? '<span></span>' : `<span class="chip" title="${esc(v)}">${esc(v)}</span>`;
 const pend = e => vazio(e.pgdas[mes]) || vazio(e.sint[mes]);
 const CAB = '<div class="th"><span>Cód.</span><span>Empresa</span><span>CNPJ</span><span>PGDAS</span><span>Sintegra</span></div>';
@@ -194,13 +201,23 @@ function renderGeral() {
     $('tela').innerHTML = '<div class="vazio">Nenhuma empresa com PGDAS ou Sintegra em branco em ' + MESES[mes].toLowerCase() + '.</div>';
     return;
   }
-  $('tela').className = 'geral';
+  $('tela').className = 'geral' + (marcando ? ' marcando' : '');
   // com o filtro, as concluídas ficam invisíveis e as outras não saem do lugar
   $('tela').innerHTML = '<div id="cabg">' + CAB + '</div><div id="grade">' + D.empresas.map(e =>
-    `<div class="lin${soPend && !pend(e) ? ' oculta' : ''}" data-aba="${esc(e.aba)}" title="${esc(e.nome)}">
+    `<div class="lin${soPend && !pend(e) ? ' oculta' : ''}${e.prio ? ' prio' : ''}" data-aba="${esc(e.aba)}" title="${esc(e.nome)}">
       <span class="c">${esc(e.cod)}</span><span class="n">${esc(e.nome)}</span><span class="j">${esc(e.cnpj)}</span>${chip(e.pgdas[mes])}${chip(e.sint[mes])}</div>`
   ).join('') + '</div>';
-  document.querySelectorAll('.lin').forEach(t => t.onclick = () => { aba = t.dataset.aba; ir('empresa'); });
+  document.querySelectorAll('.lin').forEach(t => t.onclick = () => {
+    if (marcando) {
+      const emp = D.empresas.find(x => x.aba === t.dataset.aba);
+      if (!emp) return;
+      const ligar = !t.classList.contains('prio');
+      google.script.run.withSuccessHandler(() => { emp.prio = ligar; t.classList.toggle('prio', ligar); })
+        .withFailureHandler(erro).marcarPrioridade(emp.cod, ligar);
+      return;
+    }
+    aba = t.dataset.aba; ir('empresa');
+  });
   ajustar();
 }
 function ajustar() {
