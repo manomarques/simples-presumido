@@ -281,7 +281,9 @@ function getEmpresa(aba) {
   const todosX = c => { if (!c) return false; for (let i = 0; i < 12; i++) { if (String(v[4 + i][c - 1]).trim().toUpperCase() !== 'X') return false; } return true; };
   const ativo = c => !!c && !sh.isColumnHiddenByUser(c) && !todosX(c);
   const ativos = { ent: ativo(m.ent), sai: ativo(m.sai), cte: ativo(m.cte), tom: ativo(m.tom), pres: ativo(m.pres),
-    reinf: ativo(m.reinf), pgdas: ativo(m.pgdas), sint: ativo(m.sint),
+    // REINF é sempre preenchível em todas as empresas, mesmo com X o ano
+    // todo — o X é só o valor padrão, não um bloqueio.
+    reinf: !!m.reinf && !sh.isColumnHiddenByUser(m.reinf), pgdas: ativo(m.pgdas), sint: ativo(m.sint),
     aliq: m.aliqNf.some(ativo), aliqs: ativo(m.aliqS),
     nfce: !semNfce && (m.nfce ? !sh.isColumnHiddenByUser(m.nfce) : auxNfce) };
   m.nfExtras.forEach((e, i) => ativos['ex' + i] = ativo(e.col));
