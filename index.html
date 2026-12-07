@@ -304,6 +304,9 @@ const mostraAliqEx = x => x.chave !== 'extra' || (x.aliqVal || []).some((v, i) =
 // NFC-e só aparece quando a empresa tem (coluna própria ou aba auxiliar);
 // sem ela, some o módulo do formulário e a coluna da tabela (ex.: 182).
 const temNfce = () => !!(E.ativos && E.ativos.nfce);
+// Com duas saídas, a principal leva o rótulo real da planilha
+// (COM SUB na 192, SEM SUB na 182) em vez do genérico "Saídas".
+const temSai2 = () => (E.extras || []).some(x => x.chave === 'sai2');
 function linhaTab(l, i) {
   const m = dinheiro;
   const exNf = (E.extras || []).filter(x => (x.grupo || 'nf') === 'nf').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqEx(x) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
@@ -320,7 +323,7 @@ const tabelaHtml = () => {
   const nNfs = 2 + exNfs.reduce((s, x) => s + (mostraAliqEx(x) ? 2 : 1), 0); // Tomador, Prestador + extras
   return `<table>
   <tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${temNfce() ? '<th rowspan="2">Saída NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${difAliqCte() ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
-  <tr><th class="g nfe">Entradas</th><th class="g nfe">Saídas</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>
+  <tr><th class="g nfe">Entradas</th><th class="g nfe">${temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas'}</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>
   ${E.meses.map(linhaTab).join('')}</table>`;
 };
 
@@ -377,7 +380,7 @@ function renderEmpresa() {
     <div class="painel" id="tab">${tabelaHtml()}</div>
     <div class="painel"><div class="cab"><span id="st" class="st"></span></div>
       <div class="form">
-        ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', 'Saídas'))}
+        ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas'))}
         ${gr('', 'Alíquota', cp('faliq', '%'))}
         ${(E.extras || []).map((x, i) => (x.grupo || 'nf') === 'nf' ? gr('', x.rotulo, cp('fex' + i, 'Valor') + (mostraAliqEx(x) ? cp('fexaliq' + i, 'Alíquota %') : '')) : '').join('')}
         ${temNfce() ? gr('', 'NFC-e', cp('fnfce', 'Saída')) : ''}

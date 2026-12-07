@@ -293,6 +293,9 @@ function getEmpresa(aba) {
   ativos['aliqcte'] = ativo(m.cte);
   return {
     aba: aba, nome: v[0][0] || aba, cod: cod, cnpj: String(v[16][0]), cidade: cidade,
+    // Rótulo real da saída principal (na 192 é COM SUB, na 182 é SEM SUB);
+    // com duas saídas, a tabela e o formulário usam ele em vez de "Saídas".
+    rotSai: m.sai ? String(v[3][m.sai - 1] || v[2][m.sai - 1] || '') : '',
     meses: MESES.map((_, i) => {
       const r = v[4 + i];
       // extra: componentes que o formulário não edita (2ª saída, 2º
