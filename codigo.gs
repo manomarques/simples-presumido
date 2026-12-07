@@ -249,10 +249,19 @@ function getEmpresa(aba) {
     nfce = MESES.map((_, i) => { const val = v[4 + i][m.nfce - 1]; return val == null ? '' : val; });
   }
   let obsEditada = null; // se já foi editada pelo site, vale este texto
+  let cidade = '';
   const so = obs_(false);
   if (so) {
     const r = linhaPorCod_(so, cod, false);
-    if (r > 0) obsEditada = String(so.getRange(r, 2).getValue());
+    if (r > 0) {
+      obsEditada = String(so.getRange(r, 2).getValue());
+      cidade = String(so.getRange(r, 3).getValue() || '').trim();
+    }
+  }
+  if (!cidade) { // compatibilidade: cidade ainda na linha "CIDADE: ..." das observações
+    const t = obsEditada != null ? obsEditada : obs.join('\n');
+    const m = t.match(/CIDADE:\s*([^\n\r]+)/i);
+    if (m) cidade = m[1].trim();
   }
 
   const pega = (r, c) => c ? r[c - 1] : '';
@@ -266,7 +275,7 @@ function getEmpresa(aba) {
   };
   const ativo = c => !!c && !sh.isColumnHiddenByUser(c);
   return {
-    aba: aba, nome: v[0][0] || aba, cod: cod, cnpj: String(v[16][0]),
+    aba: aba, nome: v[0][0] || aba, cod: cod, cnpj: String(v[16][0]), cidade: cidade,
     meses: MESES.map((_, i) => {
       const r = v[4 + i];
       // extra: componentes que o formulário não edita (2ª saída, 2º
@@ -385,6 +394,21 @@ function salvarObs(cod, texto) {
     const sh = obs_(true);
     const r = linhaPorCod_(sh, cod, true);
     sh.getRange(r, 2).setNumberFormat('@').setValue(String(texto));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Cidade da empresa: campo próprio, guardado na aba "Obs" (coluna C),
+// separado do texto das observações.
+function salvarCidade(cod, cidade) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = obs_(true);
+    if (!sh.getRange(1, 3).getValue()) sh.getRange(1, 3).setValue('Cidade');
+    const r = linhaPorCod_(sh, cod, true);
+    sh.getRange(r, 3).setNumberFormat('@').setValue(String(cidade || '').trim().toUpperCase());
   } finally {
     lock.releaseLock();
   }

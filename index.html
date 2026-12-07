@@ -65,7 +65,9 @@
   .cab { display:flex; justify-content:space-between; align-items:center; gap:10px; }
   .st { font-size:12px; color:#5c6e6a; }
   .st.alerta { color:#9a6200; font-weight:600; }
-  .cidade { font-size:12px; font-weight:600; color:#5c6e6a; background:#eef1f0; padding:3px 10px; border-radius:999px; white-space:nowrap; }
+  .cidade-lab { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:#5c6e6a; }
+  .cidade-lab input { font-size:13px; font-weight:600; color:var(--tinta); background:#eef1f0; border:1px solid transparent; border-radius:999px; padding:3px 10px; width:150px; }
+  .cidade-lab input:focus { border-color:var(--verde); background:#fff; outline:none; }
   .form { display:flex; flex-wrap:nowrap; gap:10px; align-items:flex-end; overflow-x:auto; margin-top:10px; padding-bottom:6px; }
   .grupo { flex:none; }
   .grupo.nfe, .grupo.nfs { padding:7px 6px 4px; border-radius:8px; }
@@ -224,7 +226,7 @@ function abrirNova() {
       <label>CNPJ<input type="text" id="nCnpj" placeholder="Somente números" autocomplete="off"></label></div>
     <label>Nome da empresa<input type="text" id="nNome" autocomplete="off"></label>
     <fieldset><legend>Que tipo de nota emite?</legend><div class="ops">${TIPOS.map(([k, t]) => `<label class="op"><input type="checkbox" id="n_${k}"> ${t}</label>`).join('')}</div></fieldset>
-    <label>Observações (cidade, usuário, senha…)<textarea id="nObs" rows="3"></textarea></label>
+    <label>Observações (usuário, senha…)<textarea id="nObs" rows="3"></textarea></label>
     <div class="dir"><button class="btn" id="nCan">Cancelar</button><button class="btn pri" id="nOk">Criar empresa</button></div></div>`;
   $('modal').className = 'on';
   $('nNome').focus();
@@ -306,20 +308,32 @@ const ck = k => { const o = off('f' + k) ? 'disabled' : ''; return `<div class="
 const gr = (cls, titulo, corpo) => `<div class="grupo ${cls}"><div class="gt">${titulo}</div><div class="gi">${corpo}</div></div>`;
 
 function obsHtml(edit) {
-  const t = E.obsEditada != null ? E.obsEditada : E.obs.join('\n');
+  // A cidade não mora mais nas observações: a linha "CIDADE: ..." (quando
+  // só ela está na linha) não aparece aqui nem no editor.
+  const t = (E.obsEditada != null ? E.obsEditada : E.obs.join('\n')).split('\n')
+    .filter(l => !(/^\s*CIDADE:/i.test(l) && !/USUARIO|SENHA/i.test(l))).join('\n');
   return edit
     ? `<textarea id="obsTxt" rows="7">${esc(t)}</textarea><div class="dir"><button class="btn" id="obsCan">Cancelar</button><button class="btn pri" id="obsSal">Salvar observações</button></div>`
     : `<div class="obs">${t.trim() ? esc(t) : 'Sem observações.'}</div><div class="dir"><button class="btn" id="obsEd">Editar observações</button></div>`;
 }
-// Cidade da empresa, lida da linha "CIDADE: ..." das observações.
-const cidade = () => { const t = E.obsEditada != null ? E.obsEditada : E.obs.join('\n'); const m = t.match(/CIDADE:\s*([^\n\r]+)/i); return m ? m[1].trim() : ''; };
+// Cidade: campo próprio no canto das observações, salvo ao sair do campo.
+function ligarCidade() {
+  const ci = $('cidadeInp');
+  if (!ci) return;
+  ci.onchange = () => {
+    const v = ci.value.trim().toUpperCase();
+    ci.value = v;
+    google.script.run.withSuccessHandler(() => { E.cidade = v; aviso('Cidade salva'); })
+      .withFailureHandler(e => erro(e)).salvarCidade(E.cod, v);
+  };
+}
 function ligarObs() {
   const ed = $('obsEd'), ca = $('obsCan'), sa = $('obsSal');
   if (ed) ed.onclick = () => { $('obsBox').innerHTML = obsHtml(true); ligarObs(); $('obsTxt').focus(); };
   if (ca) ca.onclick = () => { $('obsBox').innerHTML = obsHtml(false); ligarObs(); };
   if (sa) sa.onclick = () => {
     const t = $('obsTxt').value; sa.disabled = true;
-    google.script.run.withSuccessHandler(() => { E.obsEditada = t; $('obsBox').innerHTML = obsHtml(false); ligarObs(); const cc = $('cidadeChip'); if (cc) cc.textContent = 'Cidade: ' + (cidade() || '—'); aviso('Observações salvas'); })
+    google.script.run.withSuccessHandler(() => { E.obsEditada = t; $('obsBox').innerHTML = obsHtml(false); ligarObs(); aviso('Observações salvas'); })
       .withFailureHandler(e => { sa.disabled = false; erro(e); }).salvarObs(E.cod, t);
   };
 }
@@ -346,9 +360,10 @@ function renderEmpresa() {
         ${gr('', 'PGDAS', ck('pgdas'))}
         ${gr('', 'Sintegra', ck('sint'))}
       </div></div>
-    <div class="painel"><div class="cab"><b>Observações</b><span class="cidade" id="cidadeChip">Cidade: ${esc(cidade() || '—')}</span></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
+    <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
   ligarSeletor();
   ligarObs();
+  ligarCidade();
 
   const l = E.meses[mes];
   // Componentes que o formulário não edita (2ª saída, 2º prestador,
