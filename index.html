@@ -295,12 +295,13 @@ function ligarSeletor() {
 function pill(v) { return vazio(v) ? '' : `<span class="chip">${esc(v)}</span>`; }
 function linhaTab(l, i) {
   const m = dinheiro;
-  const ex = (E.extras || []).map(x => `<td>${m(x.valores[i])}</td>`).join('');
-  return `<tr class="${i === mes ? 'atual' : ''}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td>${ex}<td>${m(E.nfce[i])}</td><td>${m(l.cte)}</td><td>${pct(l.aliq)}</td><td>${m(l.tom)}</td><td>${m(l.pres)}</td><td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
+  const exNf = (E.extras || []).filter(x => (x.grupo || 'nf') === 'nf').map(x => `<td>${m(x.valores[i])}</td>`).join('');
+  const exNfs = (E.extras || []).filter(x => x.grupo === 'nfs').map(x => `<td>${m(x.valores[i])}</td>`).join('');
+  return `<tr class="${i === mes ? 'atual' : ''}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td>${exNf}<td>${m(E.nfce[i])}</td><td>${m(l.cte)}</td><td>${pct(l.aliq)}</td><td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
 }
-const tabelaHtml = () => { const ex = E.extras || []; const exTh = ex.map(x => `<th class="g nfe">${esc(x.rotulo)}</th>`).join(''); return `<table>
-  <tr><th rowspan="2">Mês</th><th colspan="${2 + ex.length}" class="g nfe">NF-e</th><th rowspan="2">Saída NFC-e</th><th rowspan="2">CTE / Recibo</th><th rowspan="2">Alíq.</th><th colspan="2" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
-  <tr><th class="g nfe">Entradas</th><th class="g nfe">Saídas</th>${exTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th></tr>
+const tabelaHtml = () => { const ex = E.extras || []; const exNf = ex.filter(x => (x.grupo || 'nf') === 'nf'); const exNfs = ex.filter(x => x.grupo === 'nfs'); const exNfTh = exNf.map(x => `<th class="g nfe">${esc(x.rotulo)}</th>`).join(''); const exNfsTh = exNfs.map(x => `<th class="g nfs">${esc(x.rotulo)}</th>`).join(''); return `<table>
+  <tr><th rowspan="2">Mês</th><th colspan="${2 + exNf.length}" class="g nfe">NF-e</th><th rowspan="2">Saída NFC-e</th><th rowspan="2">CTE / Recibo</th><th rowspan="2">Alíq.</th><th colspan="${2 + exNfs.length}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
+  <tr><th class="g nfe">Entradas</th><th class="g nfe">Saídas</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>
   ${E.meses.map(linhaTab).join('')}</table>`; };
 
 const off = id => E.ativos[ID2K[id]] === false;
@@ -351,11 +352,12 @@ function renderEmpresa() {
     <div class="painel"><div class="cab"><span id="st" class="st"></span></div>
       <div class="form">
         ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', 'Saídas'))}
-        ${(E.extras || []).map((x, i) => gr('', x.rotulo, cp('fex' + i, 'Valor'))).join('')}
+        ${(E.extras || []).map((x, i) => (x.grupo || 'nf') === 'nf' ? gr('', x.rotulo, cp('fex' + i, 'Valor')) : '').join('')}
         ${gr('', 'NFC-e', cp('fnfce', 'Saída'))}
         ${gr('', 'CTE / Recibo', cp('fcte', 'Valor'))}
         ${gr('', 'Alíquota', cp('faliq', '%'))}
         ${gr('nfs', 'NFS-e', cp('ftom', 'Tomador') + cp('fpres', 'Prestador'))}
+        ${(E.extras || []).map((x, i) => x.grupo === 'nfs' ? gr('', x.rotulo, cp('fex' + i, 'Valor')) : '').join('')}
         ${gr('', 'Alíq. NFS-e', cp('faliqs', '%'))}
         ${gr('', 'Simples Nacional', '<div id="simples" title="(Saída NF-e + NFC-e + CTE/Recibo) × alíquota + Prestador × alíquota NFS-e">R$ 0,00</div>')}
         ${gr('', 'REINF', cp('freinf', 'Valor'))}

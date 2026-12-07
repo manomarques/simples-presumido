@@ -301,9 +301,20 @@ function getEmpresa(aba) {
     }),
     ativos: ativos,
     nfce: nfce,
-    // Componentes NF-e extras (ex.: MAQ. na 101): valores por mês, para
-    // aparecerem na tabela e no formulário em vez de só somarem no Simples.
-    extras: m.nfExtras.map(e => ({ rotulo: String(v[3][e.col - 1] || v[2][e.col - 1] || 'Extra'), col: e.col, valores: MESES.map((_, i) => pega(v[4 + i], e.col)), aliqVal: MESES.map((_, i) => { const x = e.aliq ? v[4 + i][e.aliq - 1] : 0; return typeof x === 'number' ? x : 0; }) })),
+    // Componentes que a tabela e o formulário mostravam só somados no
+    // Simples: extras NF-e (ex.: MAQ. na 101), 2ª saída (ex.: COM SUB
+    // na 182) e 2º prestador (ex.: COM RET. na 82). Cada um vira uma
+    // coluna na tabela e um campo no formulário, com sua alíquota.
+    // Ordem fixa: extras NF-e, 2ª saída, 2º prestador — o salvarMes usa
+    // a mesma ordem para gravar cada campo na coluna certa.
+    extras: (() => {
+      const rot = c => String(v[3][c - 1] || v[2][c - 1] || 'Extra');
+      const val = (c, aliq) => ({ valores: MESES.map((_, i) => pega(v[4 + i], c)), aliqVal: MESES.map((_, i) => { const x = aliq ? v[4 + i][aliq - 1] : 0; return typeof x === 'number' ? x : 0; }) });
+      const lista = m.nfExtras.map(e => Object.assign({ rotulo: rot(e.col), col: e.col, grupo: 'nf' }, val(e.col, e.aliq)));
+      if (m.sai2) lista.push(Object.assign({ rotulo: rot(m.sai2), col: m.sai2, grupo: 'nf' }, val(m.sai2, m.aliqSai2)));
+      if (m.pres2) lista.push(Object.assign({ rotulo: rot(m.pres2), col: m.pres2, grupo: 'nfs' }, val(m.pres2, m.aliqPres2)));
+      return lista;
+    })(),
     obs: obs,
     obsEditada: obsEditada
   };
@@ -325,7 +336,8 @@ function salvarMes(aba, mes, dados) {
       pgdas: m.pgdas ? [m.pgdas] : [], sint: m.sint ? [m.sint] : [],
       aliq: m.aliqSai ? [m.aliqSai] : [], aliqs: m.aliqS ? [m.aliqS] : []
     };
-    m.nfExtras.forEach((e, i) => colunas['ex' + i] = [e.col]);
+    // Mesma ordem dos extras do getEmpresa: extras NF-e, 2ª saída, 2º prestador.
+    m.nfExtras.map(e => e.col).concat(m.sai2 ? [m.sai2] : [], m.pres2 ? [m.pres2] : []).forEach((c, i) => colunas['ex' + i] = [c]);
     const novos = {};
     Object.keys(dados).forEach(k => { const tipo = TIPOS[k] || (k.indexOf('ex') === 0 ? 'num' : null); if (tipo) novos[k] = converter_(tipo, dados[k]); });
 
