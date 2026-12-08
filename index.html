@@ -63,6 +63,9 @@
   td { padding:4px 8px; border-bottom:1px solid #eef1f0; white-space:nowrap; }
   td .chip { display:inline-block; }
   tr.atual td { background:#fff4dd; font-weight:700; }
+  /* Mês concluído (PGDAS e Sintegra preenchidos): linha cinza claro,
+     inclusive a do mês atual — o cinza vem depois e vence o destaque. */
+  tr.feito td { background:#e8e8e8; }
 
   /* Lançamento em uma linha só */
   .cab { display:flex; justify-content:space-between; align-items:center; gap:10px; }
@@ -328,7 +331,11 @@ function linhaTab(l, i) {
   const m = dinheiro;
   const exNf = (E.extras || []).filter(x => (x.grupo || 'nf') === 'nf').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqEx(x) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
   const exNfs = (E.extras || []).filter(x => x.grupo === 'nfs').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqEx(x) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
-  return `<tr class="${i === mes ? 'atual' : ''}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${temNfce() ? `<td>${m(E.nfce[i])}</td>` : ''}<td>${m(l.cte)}</td>${difAliqCte() ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
+  // Mês concluído (PGDAS e Sintegra preenchidos, com FEITO, ZERADO, X ou NT):
+  // a linha fica cinza claro, inclusive a do mês atual.
+  const feito = !vazio(l.pgdas) && !vazio(l.sint);
+  const cls = [i === mes ? 'atual' : '', feito ? 'feito' : ''].filter(Boolean).join(' ');
+  return `<tr class="${cls}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${temNfce() ? `<td>${m(E.nfce[i])}</td>` : ''}<td>${m(l.cte)}</td>${difAliqCte() ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
 }
 const tabelaHtml = () => {
   const ex = E.extras || [];
