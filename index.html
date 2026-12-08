@@ -463,6 +463,17 @@ function renderEmpresa() {
   const salvar = () => {
     if (salvando) { fila = true; return; }
     const dados = mudancas();
+    // A alíquota vai sempre junto no save, mesmo sem alteração no campo:
+    // é ela que o Simples usa, e a da planilha pode estar em branco ou
+    // desatualizada — a do app sobrescreve a da planilha. Só vai quando
+    // o campo tem um número válido (vazio ou X não apagam nada).
+    const ehPct = s => { s = String(s == null ? '' : s).replace(/[R$\s%]/g, ''); if (!s) return false; const n = s.indexOf(',') >= 0 ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s); return !isNaN(n); };
+    Object.keys(IDS).forEach(k => {
+      if (k === 'aliq' || k === 'aliqs' || k === 'aliqcte' || k.indexOf('exaliq') === 0) {
+        const el = $(IDS[k]);
+        if (el && ehPct(el.value)) dados[k] = el.value;
+      }
+    });
     if (!Object.keys(dados).length) return;
     const abaS = aba, mesS = mes;
     salvando = true; status();
