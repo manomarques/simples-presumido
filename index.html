@@ -56,6 +56,7 @@
   .linha input[type=text] { min-width:280px; font-weight:600; }
   .btn { border:1px solid var(--linha); background:#fff; border-radius:8px; padding:7px 12px; color:var(--tinta); font-weight:600; }
   .btn.pri { background:var(--tinta); color:#fff; border-color:var(--tinta); }
+  .btn.perigo { color:#a33333; border-color:#e3b7b7; }
   .painel { background:#fff; border:1px solid var(--linha); border-radius:12px; padding:10px 12px; margin-bottom:8px; overflow-x:auto; }
   table { border-collapse:collapse; width:100%; font-size:12px; }
   th { text-align:left; font-weight:600; color:#5c6e6a; padding:4px 8px; border-bottom:1px solid var(--linha); white-space:nowrap; }
@@ -420,10 +421,23 @@ function renderEmpresa() {
         ${gr('', 'PGDAS', ck('pgdas'))}
         ${gr('', 'Sintegra', ck('sint'))}
       </div></div>
-    <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
+    <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn perigo" id="excluir">Excluir empresa</button></div>`;
   ligarSeletor();
   ligarObs();
   ligarCidade();
+
+  // Excluir empresa: apaga a aba, as linhas auxiliares e as células na GERAL.
+  $('excluir').onclick = () => {
+    if (!E || E.aba !== aba) return;
+    if (!confirm('Excluir a empresa ' + E.cod + ' – ' + E.nome + '?\nIsso apaga a aba da planilha, as observações e a prioridade. Não dá pra desfazer.')) return;
+    const abaEx = aba;
+    google.script.run.withSuccessHandler(() => {
+      if (D) D.empresas = D.empresas.filter(e => e.aba !== abaEx);
+      mudancasFn = null; E = null; aba = '';
+      ir('geral'); carregar(); aviso('Empresa excluída');
+    }).withFailureHandler(erro).excluirEmpresa(abaEx);
+  };
 
   const l = E.meses[mes];
   // 2ª saída e 2º prestador agora têm campo próprio (como os extras NF-e);

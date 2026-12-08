@@ -313,7 +313,10 @@ function getEmpresa(aba) {
   const ativos = { ent: ativo(m.ent), sai: ativo(m.sai), cte: ativo(m.cte), tom: ativo(m.tom), pres: ativo(m.pres),
     // REINF é sempre preenchível em todas as empresas, mesmo com X o ano
     // todo — o X é só o valor padrão, não um bloqueio.
-    reinf: !!m.reinf && !sh.isColumnHiddenByUser(m.reinf), pgdas: ativo(m.pgdas), sint: ativo(m.sint),
+    reinf: !!m.reinf && !sh.isColumnHiddenByUser(m.reinf), pgdas: ativo(m.pgdas),
+    // Sintegra é sempre preenchível, como o REINF — o X é só o valor padrão,
+    // não um bloqueio (214 – PEGASO: X em 9 meses e FEITO em out/nov).
+    sint: !!m.sint && !sh.isColumnHiddenByUser(m.sint),
     aliq: m.aliqNf.some(ativo), aliqs: ativo(m.aliqS),
     nfce: !semNfce && (m.nfce ? !sh.isColumnHiddenByUser(m.nfce) : auxNfce) };
   m.nfExtras.forEach((e, i) => ativos['ex' + i] = ativo(e.col));
@@ -484,6 +487,42 @@ function salvarCidade(cod, cidade) {
 
 // Nova empresa: copia a aba MODELO e oculta as colunas dos tipos de nota que ela não emite
 // (se o MODELO tiver nome/código/CNPJ em outras células, ajuste A1, A3 e A17 abaixo)
+// Exclui a empresa: apaga a aba, as linhas auxiliares por código
+// (Obs, Prioridade) e limpa as células dela na aba GERAL (3 blocos lado
+// a lado — procura o código nas colunas A, G e M e limpa o bloco da linha,
+// senão o PGDAS/Sintegra fica com #REF!). Limpa o cache do Geral.
+function excluirEmpresa(aba) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss = planilha_();
+    if (IGN_UP.indexOf(String(aba || '').toUpperCase()) >= 0) throw new Error('Não é possível excluir essa aba');
+    const sh = ss.getSheetByName(aba);
+    if (!sh) throw new Error('Aba não encontrada: ' + aba);
+    const cod = String(sh.getRange('A3').getValue()).trim();
+    ['Obs', 'Prioridade'].forEach(nome => {
+      const s = ss.getSheetByName(nome);
+      if (!s) return;
+      const r = linhaPorCod_(s, cod, false);
+      if (r > 0) s.deleteRow(r);
+    });
+    const g = ss.getSheetByName('GERAL');
+    if (g && cod) {
+      const v = g.getDataRange().getValues();
+      for (let i = 2; i < v.length; i++) {
+        [0, 6, 12].forEach(c0 => {
+          if (String(v[i][c0]).trim() === cod) g.getRange(i + 1, c0 + 1, 1, 6).clearContent();
+        });
+      }
+    }
+    ss.deleteSheet(sh);
+    CacheService.getScriptCache().remove('empresas3');
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function criarEmpresa(d) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
