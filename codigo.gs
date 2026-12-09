@@ -176,6 +176,50 @@ function colMeses_(vals, ano, cod, col) {
   return out;
 }
 
+// Índice (ano-mês -> linha) de uma tabela, para o histórico.
+function mapaTabela_(vals, cod) {
+  const mapa = {};
+  if (!vals) return mapa;
+  for (let i = 1; i < vals.length; i++) {
+    if (String(vals[i][2]) !== String(cod)) continue;
+    mapa[Number(vals[i][0]) + '-' + Number(vals[i][1])] = vals[i];
+  }
+  return mapa;
+}
+// Histórico de 36 meses (ano-1, ano, ano+1) para a janela deslizante da
+// tela da empresa: 5 meses antes do selecionado, o selecionado no centro
+// (6ª linha), 6 depois. Meses sem linha na planilha saem em branco.
+// Cada registro traz ano, mes (0-based) e os mesmos campos do mês.
+function historicoSimples_(vals, ano, cod) {
+  const mapa = mapaTabela_(vals, cod);
+  const n = x => typeof x === 'number' ? x : 0;
+  const out = [];
+  for (let a = ano - 1; a <= ano + 1; a++) for (let m = 1; m <= 12; m++) {
+    const row = mapa[a + '-' + m];
+    const g = c => row ? (row[c - 1] == null ? '' : row[c - 1]) : '';
+    out.push({ ano: a, mes: m - 1, ent: g(S.ent), sai: g(S.sai), aliq: g(S.aliq),
+      sai2: g(S.sai2), aliqSai2: g(S.aliqSai2), nfce: g(S.nfce), aliqNfce: g(S.aliqNfce),
+      cte: g(S.cte), aliqCte: g(S.aliqCte), tom: g(S.tom), pres: g(S.pres),
+      aliqs: g(S.aliqS), simples: g(S.simples), reinf: g(S.reinf),
+      pgdas: g(S.pgdas), sint: g(S.sint),
+      extra: Math.round(n(g(S.sai2)) * n(g(S.aliqSai2)) * 100) / 100 });
+  }
+  return out;
+}
+function historicoPres_(vals, ano, cod) {
+  const mapa = mapaTabela_(vals, cod);
+  const out = [];
+  for (let a = ano - 1; a <= ano + 1; a++) for (let m = 1; m <= 12; m++) {
+    const row = mapa[a + '-' + m];
+    const g = c => row ? (row[c - 1] == null ? '' : row[c - 1]) : '';
+    out.push({ ano: a, mes: m - 1, ent: g(P.ent), sai: g(P.sai), nfce: g(P.nfce),
+      tom: g(P.tom), pres: g(P.pres), icms: g(P.icms), ibs: g(P.ibs),
+      cbs: g(P.cbs), ir: g(P.ir), csll: g(P.csll), dime: g(P.dime),
+      sped: g(P.sped), efd: g(P.efd), ircsll: g(P.ircsll), mit: g(P.mit) });
+  }
+  return out;
+}
+
 // ---- Tela Geral ——
 function getGeral() {
   const cache = CacheService.getScriptCache();
@@ -275,7 +319,7 @@ function getEmpresaSimples_(e, ano, obs) {
     chave: 'sai2', valores: sai2, aliqVal: aliqSai2 }] : [];
   return {
     aba: e.cod, regime: 'simples', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
-    cidade: obs.cidade,
+    cidade: obs.cidade, ano: ano, historico: historicoSimples_(vals, ano, e.cod),
     // Com COM SUB, a principal leva o rótulo real em vez de "Saídas".
     rotSai: temSai2 ? 'NFe saída SEM SUB' : '',
     meses: meses, ativos: ativos, nfce: nfce, extras: extras,
@@ -303,7 +347,7 @@ function getEmpresaPres_(e, ano, obs) {
   const status = nst.map(n => n === 5 ? 'FEITO' : '');
   return {
     aba: e.cod, regime: 'presumido', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
-    cidade: obs.cidade, meses: meses, parametros: obs.parametros,
+    cidade: obs.cidade, ano: ano, historico: historicoPres_(vals, ano, e.cod), meses: meses, parametros: obs.parametros,
     // Valores com X o ano todo desativam o campo; status sempre ativos.
     ativos: { ent: !todosX(ent), sai: !todosX(sai), nfce: !todosX(nfce),
       tom: !todosX(tom), pres: !todosX(pres),

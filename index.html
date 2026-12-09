@@ -73,6 +73,19 @@
   /* Mês concluído (PGDAS e Sintegra preenchidos): linha cinza claro,
      inclusive a do mês atual — o cinza vem depois e vence o destaque. */
   tr.feito td { background:#e8e8e8; }
+  /* Formulário do mês a fazer: elemento central do conjunto — 25% maior,
+     grupos centralizados e destaque laranja. */
+  .painel.central { border:2px solid var(--laranja); box-shadow:0 2px 12px rgba(0,0,0,.14); font-size:125%; }
+  .painel.central .form { justify-content:center; justify-content:safe center; }
+  .painel.central .cp label { font-size:13px; }
+  .painel.central .cp input[type=text] { font-size:15px; padding:6px 7px; width:calc(11ch + 16px); }
+  .painel.central .cp input.curto { width:calc(7ch + 16px); }
+  .painel.central .gt { font-size:13.5px; }
+  .painel.central .bola { width:27px; height:27px; }
+  .painel.central #simples { font-size:19px; height:32px; min-width:125px; }
+  .painel.central #calcPres { font-size:15px; }
+  .painel.central .st { font-size:15px; }
+  .painel.central .cab b { font-size:17px; }
 
   /* Lançamento em uma linha só */
   .cab { display:flex; justify-content:space-between; align-items:center; gap:10px; }
@@ -379,29 +392,111 @@ const temNfce = () => !!(E.ativos && E.ativos.nfce);
 // Com duas saídas, a principal leva o rótulo real da planilha
 // (COM SUB na 192, SEM SUB na 182) em vez do genérico "Saídas".
 const temSai2 = () => (E.extras || []).some(x => x.chave === 'sai2');
-function linhaTab(l, i) {
+/* ---------- Janela de histórico da empresa ————— */
+// O histórico da empresa é um conjunto só, centrado no mês a fazer:
+// os 5 meses anteriores numa tabela em cima, o formulário do mês
+// selecionado no meio (25% maior, centralizado) e os 6 meses seguintes
+// numa tabela embaixo. A primeira coluna traz ano + mês.
+function anoBase() { return (E && E.ano) || (D && D.ano) || new Date().getFullYear(); }
+function janelaPares() {
+  const pares = [];
+  for (let off = -5; off <= 6; off++) {
+    let a = anoBase(), m = mes + off;
+    while (m < 0) { m += 12; a--; }
+    while (m > 11) { m -= 12; a++; }
+    pares.push({ ano: a, mes: m });
+  }
+  return pares;
+}
+// Registro de um mês no histórico (E.historico, 36 meses: ano-1..ano+1).
+// Sem ele (backend antigo), usa E.meses para o ano atual e branco no resto.
+function registroHist(ano, m) {
+  const h = E && E.historico;
+  if (h) { const r = h.find(x => x.ano === ano && x.mes === m); return r || null; }
+  if (E && E.meses && ano === anoBase()) {
+    const l = E.meses[m] || {};
+    const ex = (E.extras || []).find(x => x.chave === 'sai2');
+    return Object.assign({ ano: ano, mes: m, nfce: (E.nfce || [])[m], sai2: l.sai2 || '', aliqSai2: ex ? ex.aliqVal[m] : '' }, l);
+  }
+  return null;
+}
+function linhaVaziaHist(ano, m) {
+  return { ano: ano, mes: m, ent: '', sai: '', aliq: '', sai2: '', aliqSai2: '', nfce: '', aliqNfce: '', cte: '', aliqCte: '', tom: '', pres: '', aliqs: '', simples: '', reinf: '', pgdas: '', sint: '', extra: 0, pres2: '', icms: '', ibs: '', cbs: '', ir: '', csll: '', dime: '', sped: '', efd: '', ircsll: '', mit: '' };
+}
+function mesesJanela() {
+  return janelaPares().map(p => {
+    const r = registroHist(p.ano, p.mes);
+    return r ? Object.assign(linhaVaziaHist(p.ano, p.mes), r) : linhaVaziaHist(p.ano, p.mes);
+  });
+}
+const temValorWin = arr => arr.some(x => { const s = String(x == null ? '' : x).trim().toUpperCase(); return s !== '' && s !== 'X'; });
+// Extras (COM SUB) da tabela de histórico: os do ano atual, com os
+// valores reindexados para a janela; se o ano atual não tem COM SUB mas
+// a janela tem, entra um sintético com os valores da janela.
+function extrasTab(linhas) {
+  const ex = (E.extras || []).map(x => Object.assign({}, x, {
+    valores: x.chave === 'sai2' ? linhas.map(l => l.sai2) : x.valores,
+    aliqVal: x.chave === 'sai2' ? linhas.map(l => l.aliqSai2) : x.aliqVal }));
+  if (!ex.some(x => x.chave === 'sai2') && temValorWin(linhas.map(l => l.sai2))) {
+    ex.push({ rotulo: 'NFe saída COM SUB', grupo: 'nf', chave: 'sai2', valores: linhas.map(l => l.sai2), aliqVal: linhas.map(l => l.aliqSai2) });
+  }
+  return ex;
+}
+// Versões da janela para os testes de coluna da tabela (a janela, não só
+// o ano atual, decide se a coluna aparece — senão a linha e o cabeçalho
+// discordam). O formulário continua usando as versões do ano atual.
+const mostraAliqExWin = (x, l) => x.chave !== 'extra' || (l.aliqSai2 || 0) !== (l.aliq || 0);
+const mostraAliqExTab = (x, linhas) => x.chave !== 'extra' || linhas.some(l => (l.aliqSai2 || 0) !== (l.aliq || 0));
+const difAliqCteTab = linhas => linhas.some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
+const difAliqNfceTab = linhas => linhas.some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
+const temNfceTab = linhas => temNfce() || temValorWin(linhas.map(l => l.nfce));
+function linhaTab(l, i, ctx) {
   const m = dinheiro;
-  const exNf = (E.extras || []).filter(x => (x.grupo || 'nf') === 'nf').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqEx(x) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
-  const exNfs = (E.extras || []).filter(x => x.grupo === 'nfs').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqEx(x) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
+  const ex = ctx.ex || [];
+  const exNf = ex.filter(x => (x.grupo || 'nf') === 'nf').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqExWin(x, l) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
+  const exNfs = ex.filter(x => x.grupo === 'nfs').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqExWin(x, l) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
   // Mês concluído (PGDAS e Sintegra preenchidos, com FEITO, ZERADO, X ou NT):
   // a linha fica cinza claro, inclusive a do mês atual.
   const feito = !vazio(l.pgdas) && !vazio(l.sint);
-  const cls = [i === mes ? 'atual' : '', feito ? 'feito' : ''].filter(Boolean).join(' ');
-  return `<tr class="${cls}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${temNfce() ? `<td>${m(E.nfce[i])}</td>` : ''}${temNfce() && difAliqNfce() ? `<td>${pct(l.aliqnfce)}</td>` : ''}<td>${m(l.cte)}</td>${difAliqCte() ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
+  // O mês selecionado não é linha da tabela: ele é o formulário do mês a
+  // fazer, no meio do conjunto — aqui só resta a marca de concluído.
+  const cls = feito ? 'feito' : '';
+  return `<tr class="${cls}"><td>${l.ano} ${MESES[l.mes]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${ctx.nfce ? `<td>${m(l.nfce)}</td>` : ''}${ctx.nfce && ctx.aliqNfce ? `<td>${pct(l.aliqnfce)}</td>` : ''}<td>${m(l.cte)}</td>${ctx.aliqCte ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
 }
-const tabelaHtml = () => {
-  const ex = E.extras || [];
+// Tabela de histórico para um trecho da janela (linhas dadas, com o índice
+// `ini` na janela — os valores dos extras são indexados na janela).
+// O mês selecionado não entra aqui: ele é o formulário do mês a fazer,
+// no meio do conjunto. O cabeçalho se repete nos dois trechos.
+const tabelaHtml = (linhas, ctx, ini) => {
+  const ex = ctx.ex;
   const exNf = ex.filter(x => (x.grupo || 'nf') === 'nf');
   const exNfs = ex.filter(x => x.grupo === 'nfs');
-  const exNfTh = exNf.map(x => `<th class="g nfe">${esc(x.rotulo)}</th>${mostraAliqEx(x) ? '<th class="g nfe">Alíq.</th>' : ''}`).join('');
-  const exNfsTh = exNfs.map(x => `<th class="g nfs">${esc(x.rotulo)}</th>${mostraAliqEx(x) ? '<th class="g nfs">Alíq.</th>' : ''}`).join('');
-  const nNf = 3 + exNf.reduce((s, x) => s + (mostraAliqEx(x) ? 2 : 1), 0); // Entradas, Saídas, Alíq. + extras
-  const nNfs = 2 + exNfs.reduce((s, x) => s + (mostraAliqEx(x) ? 2 : 1), 0); // Tomador, Prestador + extras
+  const exNfTh = exNf.map(x => `<th class="g nfe">${esc(x.rotulo)}</th>${mostraAliqExTab(x, ctx.win) ? '<th class="g nfe">Alíq.</th>' : ''}`).join('');
+  const exNfsTh = exNfs.map(x => `<th class="g nfs">${esc(x.rotulo)}</th>${mostraAliqExTab(x, ctx.win) ? '<th class="g nfs">Alíq.</th>' : ''}`).join('');
+  const nNf = 3 + exNf.reduce((s, x) => s + (mostraAliqExTab(x, ctx.win) ? 2 : 1), 0); // Entradas, Saídas, Alíq. + extras
+  const nNfs = 2 + exNfs.reduce((s, x) => s + (mostraAliqExTab(x, ctx.win) ? 2 : 1), 0); // Tomador, Prestador + extras
+  const sai2 = ex.some(x => x.chave === 'sai2');
   return `<table>
-  <tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${temNfce() ? '<th rowspan="2">Saída NFC-e</th>' : ''}${temNfce() && difAliqNfce() ? '<th rowspan="2">Alíq. NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${difAliqCte() ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
-  <tr><th class="g nfe">Entradas</th><th class="g nfe">${temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas'}</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>
-  ${E.meses.map(linhaTab).join('')}</table>`;
+  <tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${ctx.nfce ? '<th rowspan="2">Saída NFC-e</th>' : ''}${ctx.nfce && ctx.aliqNfce ? '<th rowspan="2">Alíq. NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${ctx.aliqCte ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
+  <tr><th class="g nfe">Entradas</th><th class="g nfe">${sai2 ? esc(E.rotSai || 'Saídas') : 'Saídas'}</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>
+  ${linhas.map((l, i) => linhaTab(l, ini + i, ctx)).join('')}</table>`;
 };
+// Contexto do histórico (janela inteira — os dois trechos usam as mesmas
+// colunas) e os dois trechos: 5 meses antes e 6 meses depois do selecionado.
+const ctxHistSimples = () => {
+  const win = mesesJanela();
+  return { win: win, ex: extrasTab(win), nfce: temNfceTab(win), aliqNfce: difAliqNfceTab(win), aliqCte: difAliqCteTab(win) };
+};
+const tabelaAntesHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(0, 5), c, 0); };
+const tabelaDepoisHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(6), c, 6); };
+// Recarrega só os dois trechos do histórico (antes/depois) — o formulário
+// do mês a fazer continua no meio, sem ser remontado nem sair do lugar.
+function atualizarHistorico() {
+  const a = $('tabAntes'), d = $('tabDepois');
+  if (!a || !d) return;
+  if (regime === 'presumido') { a.innerHTML = tabelaPresAntesHtml(); d.innerHTML = tabelaPresDepoisHtml(); }
+  else { a.innerHTML = tabelaAntesHtml(); d.innerHTML = tabelaDepoisHtml(); }
+}
 
 const off = id => E.ativos[ID2K[id]] === false;
 const cp = (id, rot) => `<div class="cp"><label for="${id}">${rot}</label><input type="text" id="${id}" autocomplete="off" ${off(id) ? 'disabled title="Esta empresa não tem essa coluna"' : ''}></div>`;
@@ -454,8 +549,8 @@ function renderEmpresa() {
   if (difAliqCte()) { IDS['aliqcte'] = 'faliqcte'; ID2K['faliqcte'] = 'aliqcte'; ROTULO_CAMPO['aliqcte'] = 'Alíquota CTE'; }
   if (difAliqNfce()) { IDS['aliqnfce'] = 'faliqnfce'; ID2K['faliqnfce'] = 'aliqnfce'; ROTULO_CAMPO['aliqnfce'] = 'Alíquota NFC-e'; }
   $('tela').innerHTML = seletor() + `
-    <div class="painel" id="tab">${tabelaHtml()}</div>
-    <div class="painel"><div class="cab"><span id="st" class="st"></span></div>
+    <div class="painel" id="tabAntes">${tabelaAntesHtml()}</div>
+    <div class="painel central" id="painelForm"><div class="cab"><b>${MESES[mes]} ${anoBase()} · mês a fazer</b><span id="st" class="st"></span></div>
       <div class="form">
         ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas'))}
         ${gr('', 'Alíquota', cp('faliq', '%'))}
@@ -472,6 +567,7 @@ function renderEmpresa() {
         ${gr('', 'PGDAS', ck('pgdas'))}
         ${gr('', 'Sintegra', ck('sint'))}
       </div></div>
+    <div class="painel" id="tabDepois">${tabelaDepoisHtml()}</div>
     <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>
     <div class="linha" style="justify-content:flex-end"><button class="btn perigo" id="excluir">Excluir empresa</button></div>`;
   ligarSeletor();
@@ -568,7 +664,7 @@ function renderEmpresa() {
         if (!simplesFormula) $('simples').textContent = dinheiro(r.simples);
         aviso(r.pulados.length ? 'Salvo (parcial). Células com fórmula não alteradas: ' + r.pulados.join(', ') : 'Salvo. Simples: ' + dinheiro(r.simples));
         google.script.run.withSuccessHandler(e => {
-          if (pagina === 'empresa' && E && E.aba === abaS) { E = e; $('tab').innerHTML = tabelaHtml(); }
+          if (pagina === 'empresa' && E && E.aba === abaS) { E = e; atualizarHistorico(); }
         }).getEmpresa(abaS, regime);
         status();
       }
@@ -618,15 +714,21 @@ function renderEmpresa() {
 }
 
 /* ---------- Página 2b: Empresa do Presumido ————— */
-const tabelaPresHtml = () => `<table>
+// Tabela de histórico do Presumido para um trecho da janela. O mês
+// selecionado não entra aqui: ele é o formulário, no meio do conjunto.
+const tabelaPresHtml = linhas => `<table>
   <tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>NFC-e</th><th>Tomados</th><th>Prestados</th><th>Icms</th><th>Ibs</th><th>Cbs</th><th>IR</th><th>CSLL</th><th>DIME</th><th>SPED</th><th>EFD</th><th>IR/CSLL</th><th>MIT</th></tr>
-  ${E.meses.map((l, i) => {
+  ${linhas.map(l => {
     // Mês concluído (os 5 status preenchidos): linha cinza claro,
     // inclusive a do mês atual — vale X e FEITO.
     const feito = ['dime', 'sped', 'efd', 'ircsll', 'mit'].every(k => !vazio(l[k]));
-    const cls = [i === mes ? 'atual' : '', feito ? 'feito' : ''].filter(Boolean).join(' ');
-    return `<tr class="${cls}"><td>${MESES[i]}</td><td>${dinheiro(l.ent)}</td><td>${dinheiro(l.sai)}</td><td>${dinheiro(l.nfce)}</td><td>${dinheiro(l.tom)}</td><td>${dinheiro(l.pres)}</td><td>${dinheiro(l.icms)}</td><td>${dinheiro(l.ibs)}</td><td>${dinheiro(l.cbs)}</td><td>${dinheiro(l.ir)}</td><td>${dinheiro(l.csll)}</td><td>${pill(l.dime)}</td><td>${pill(l.sped)}</td><td>${pill(l.efd)}</td><td>${pill(l.ircsll)}</td><td>${pill(l.mit)}</td></tr>`;
+    // O mês selecionado não é linha da tabela: ele é o formulário do mês a
+    // fazer, no meio do conjunto — aqui só resta a marca de concluído.
+    const cls = feito ? 'feito' : '';
+    return `<tr class="${cls}"><td>${l.ano} ${MESES[l.mes]}</td><td>${dinheiro(l.ent)}</td><td>${dinheiro(l.sai)}</td><td>${dinheiro(l.nfce)}</td><td>${dinheiro(l.tom)}</td><td>${dinheiro(l.pres)}</td><td>${dinheiro(l.icms)}</td><td>${dinheiro(l.ibs)}</td><td>${dinheiro(l.cbs)}</td><td>${dinheiro(l.ir)}</td><td>${dinheiro(l.csll)}</td><td>${pill(l.dime)}</td><td>${pill(l.sped)}</td><td>${pill(l.efd)}</td><td>${pill(l.ircsll)}</td><td>${pill(l.mit)}</td></tr>`;
   }).join('')}</table>`;
+const tabelaPresAntesHtml = () => tabelaPresHtml(mesesJanela().slice(0, 5));
+const tabelaPresDepoisHtml = () => tabelaPresHtml(mesesJanela().slice(6));
 
 function renderEmpresaPres() {
   $('tela').className = '';
@@ -640,8 +742,8 @@ function renderEmpresaPres() {
   // meses o valor é '---' e o status é X.
   const trim = [2, 5, 8, 11].indexOf(mes) >= 0;
   $('tela').innerHTML = seletor() + `
-    <div class="painel" id="tab">${tabelaPresHtml()}</div>
-    <div class="painel"><div class="cab"><span id="st" class="st"></span></div>
+    <div class="painel" id="tabAntes">${tabelaPresAntesHtml()}</div>
+    <div class="painel central" id="painelForm"><div class="cab"><b>${MESES[mes]} ${anoBase()} · mês a fazer</b><span id="st" class="st"></span></div>
       <div class="form">
         ${gr('nfe', 'NF-e', cp('pfent', 'Entradas') + cp('pfsai', 'Saídas'))}
         ${gr('', 'NFC-e', cp('pfnfce', 'Saída'))}
@@ -654,6 +756,7 @@ function renderEmpresaPres() {
         ${gr('', 'IR/CSLL', ck('ircsll'))}
         ${gr('', 'MIT', ck('mit'))}
       </div></div>
+    <div class="painel" id="tabDepois">${tabelaPresDepoisHtml()}</div>
     <div class="painel"><div class="cab"><b>Parâmetros da empresa</b><span class="st">Salva ao sair do campo, igual à Cidade</span></div>
       <div class="form">
         ${gr('', 'ICMS', cp('prIcms', '%'))}${gr('', 'IBS', cp('prIbs', '%'))}
@@ -729,7 +832,7 @@ function renderEmpresaPres() {
       if (pagina === 'empresa' && E && E.aba === abaS && mes === mesS) {
         aviso(r.pulados.length ? 'Salvo (parcial). Células com fórmula não alteradas: ' + r.pulados.join(', ') : 'Salvo');
         google.script.run.withSuccessHandler(e => {
-          if (pagina === 'empresa' && E && E.aba === abaS) { E = e; $('tab').innerHTML = tabelaPresHtml(); }
+          if (pagina === 'empresa' && E && E.aba === abaS) { E = e; atualizarHistorico(); }
         }).getEmpresa(abaS, regime);
         status();
       }
