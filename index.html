@@ -139,7 +139,10 @@ let Draw = null, D = null, E = null, aba = null, pagina = 'geral', mudancasFn = 
 let regime = 'simples';
 // Campos do formulário por regime (id do input -> chave do dado).
 const IDS_SIMPLES = { ent:'fent', sai:'fsai', nfce:'fnfce', cte:'fcte', aliq:'faliq', tom:'ftom', pres:'fpres', aliqs:'faliqs', reinf:'freinf', pgdas:'fpgdas', sint:'fsint' };
-const IDS_PRES = { ent:'pfent', sai:'pfsai', nfce:'pfnfce', icms:'pficms', ibs:'pfibs', cbs:'pfcbs', ir:'pfir', csll:'pfcsll', dime:'fdime', sped:'fsped', efd:'fefd', ircsll:'fircsll', mit:'fmit' };
+const IDS_PRES = { ent:'pfent', sai:'pfsai', nfce:'pfnfce', tom:'pftom', pres:'pfpres',
+  ir:'pfir', csll:'pfcsll', dime:'fdime', sped:'fsped', efd:'fefd', ircsll:'fircsll', mit:'fmit' };
+// icms/ibs/cbs não são editáveis: o backend calcula e o formulário só
+// mostra a prévia em #calcPres.
 // (os 5 status usam id 'f…' porque o ck() monta o campo como 'f'+chave —
 // igual a pgdas/sint no Simples — senão o mudancas() não os enxergaria)
 const ROTULOS = { ent:'Entradas', sai:'Saídas', nfce:'NFC-e', cte:'CTE / Recibo', aliq:'Alíquota', aliqnfce:'Alíquota NFC-e', aliqcte:'Alíquota CTE', tom:'Tomador', pres:'Prestador', aliqs:'Alíquota NFS-e', reinf:'REINF', pgdas:'PGDAS', sint:'Sintegra', icms:'Icms', ibs:'Ibs', cbs:'Cbs', ir:'IR', csll:'CSLL', dime:'DIME', sped:'SPED', efd:'EFD', ircsll:'IR/CSLL', mit:'MIT' };
@@ -616,13 +619,13 @@ function renderEmpresa() {
 
 /* ---------- Página 2b: Empresa do Presumido ————— */
 const tabelaPresHtml = () => `<table>
-  <tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>NFC-e</th><th>Icms</th><th>Ibs</th><th>Cbs</th><th>IR</th><th>CSLL</th><th>DIME</th><th>SPED</th><th>EFD</th><th>IR/CSLL</th><th>MIT</th></tr>
+  <tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>NFC-e</th><th>Tomados</th><th>Prestados</th><th>Icms</th><th>Ibs</th><th>Cbs</th><th>IR</th><th>CSLL</th><th>DIME</th><th>SPED</th><th>EFD</th><th>IR/CSLL</th><th>MIT</th></tr>
   ${E.meses.map((l, i) => {
     // Mês concluído (os 5 status preenchidos): linha cinza claro,
     // inclusive a do mês atual — vale X e FEITO.
     const feito = ['dime', 'sped', 'efd', 'ircsll', 'mit'].every(k => !vazio(l[k]));
     const cls = [i === mes ? 'atual' : '', feito ? 'feito' : ''].filter(Boolean).join(' ');
-    return `<tr class="${cls}"><td>${MESES[i]}</td><td>${dinheiro(l.ent)}</td><td>${dinheiro(l.sai)}</td><td>${dinheiro(l.nfce)}</td><td>${dinheiro(l.icms)}</td><td>${dinheiro(l.ibs)}</td><td>${dinheiro(l.cbs)}</td><td>${dinheiro(l.ir)}</td><td>${dinheiro(l.csll)}</td><td>${pill(l.dime)}</td><td>${pill(l.sped)}</td><td>${pill(l.efd)}</td><td>${pill(l.ircsll)}</td><td>${pill(l.mit)}</td></tr>`;
+    return `<tr class="${cls}"><td>${MESES[i]}</td><td>${dinheiro(l.ent)}</td><td>${dinheiro(l.sai)}</td><td>${dinheiro(l.nfce)}</td><td>${dinheiro(l.tom)}</td><td>${dinheiro(l.pres)}</td><td>${dinheiro(l.icms)}</td><td>${dinheiro(l.ibs)}</td><td>${dinheiro(l.cbs)}</td><td>${dinheiro(l.ir)}</td><td>${dinheiro(l.csll)}</td><td>${pill(l.dime)}</td><td>${pill(l.sped)}</td><td>${pill(l.efd)}</td><td>${pill(l.ircsll)}</td><td>${pill(l.mit)}</td></tr>`;
   }).join('')}</table>`;
 
 function renderEmpresaPres() {
@@ -642,13 +645,19 @@ function renderEmpresaPres() {
       <div class="form">
         ${gr('nfe', 'NF-e', cp('pfent', 'Entradas') + cp('pfsai', 'Saídas'))}
         ${gr('', 'NFC-e', cp('pfnfce', 'Saída'))}
-        ${gr('', 'Impostos', cp('pficms', 'Icms') + cp('pfibs', 'Ibs') + cp('pfcbs', 'Cbs'))}
+        ${gr('nfs', 'NFS-e', cp('pftom', 'Tomados') + cp('pfpres', 'Prestados'))}
+        ${gr('', 'Impostos (calculado)', '<div id="calcPres" title="ICMS = saída × taxa ICMS; IBS/CBS = (saída + prestados) × taxa; IR/CSLL no trimestre">…</div>')}
         ${gr('', 'IR / CSLL', cp('pfir', 'IR') + cp('pfcsll', 'CSLL'))}
         ${gr('', 'DIME', ck('dime'))}
         ${gr('', 'SPED', ck('sped'))}
         ${gr('', 'EFD', ck('efd'))}
         ${gr('', 'IR/CSLL', ck('ircsll'))}
         ${gr('', 'MIT', ck('mit'))}
+      </div></div>
+    <div class="painel"><div class="cab"><b>Parâmetros da empresa</b><span class="st">Salva ao sair do campo, igual à Cidade</span></div>
+      <div class="form">
+        ${gr('', 'ICMS', cp('prIcms', '%'))}${gr('', 'IBS', cp('prIbs', '%'))}
+        ${gr('', 'CBS', cp('prCbs', '%'))}${gr('', 'PRESUNÇÃO', cp('prPres', '%'))}
       </div></div>
     <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>
     <div class="linha" style="justify-content:flex-end"><button class="btn perigo" id="excluir">Excluir empresa</button></div>`;
@@ -668,15 +677,23 @@ function renderEmpresaPres() {
     }).withFailureHandler(erro).excluirEmpresa(abaEx);
   };
 
+  // Com PRESUNÇÃO preenchida, o IR/CSLL é calculado (não editável).
+  const temPresunc = !!(E.parametros && typeof E.parametros.presuncao === 'number');
   const l = E.meses[mes];
-  const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(l.nfce), icms:mF(l.icms), ibs:mF(l.ibs), cbs:mF(l.cbs),
+  const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(l.nfce), tom:mF(l.tom), pres:mF(l.pres),
     ir: trim ? (l.ir === '---' ? '' : mF(l.ir)) : '---',
     csll: trim ? (l.csll === '---' ? '' : mF(l.csll)) : '---',
     dime:mF(l.dime), sped:mF(l.sped), efd:mF(l.efd), ircsll:mF(l.ircsll), mit:mF(l.mit) };
   Object.keys(IDS).forEach(k => { const el = $(IDS[k]); if (el) el.value = ini[k]; });
   if (!trim) { ['pfir', 'pfcsll'].forEach(id => { const el = $(id); if (el) { el.disabled = true; el.title = 'IR/CSLL só nos trimestres (mar, jun, set, dez)'; } }); }
+  else if (temPresunc) { ['pfir', 'pfcsll'].forEach(id => { const el = $(id); if (el) { el.disabled = true; el.title = 'Calculado pelo app (PRESUNÇÃO preenchida)'; } }); }
 
-  const mudancas = () => { const d = {}; Object.keys(IDS).forEach(k => { const el = $(IDS[k]); if (!el) return; const v = el.value; if (v !== ini[k]) d[k] = v; }); return d; };
+  const mudancas = () => { const d = {}; Object.keys(IDS).forEach(k => {
+    // IR/CSLL calculado não é mudança do usuário — o backend recalcula.
+    // (checagem ao vivo: a presunção pode ter sido preenchida nesta sessão)
+    const temPr = E.parametros && typeof E.parametros.presuncao === 'number';
+    if (temPr && trim && (k === 'ir' || k === 'csll')) return;
+    const el = $(IDS[k]); if (!el) return; const v = el.value; if (v !== ini[k]) d[k] = v; }); return d; };
   mudancasFn = () => Object.keys(mudancas()).length > 0;
   const norm = k => $('f' + k).value.trim().toUpperCase();
   // Concluído = os 5 status preenchidos (FEITO ou X — a 127 é só X).
@@ -708,6 +725,7 @@ function renderEmpresaPres() {
       formulaBloq = puladosCampos;
       Object.keys(dados).forEach(k => { if (puladosCampos.indexOf(k) < 0) ini[k] = dados[k]; });
       formulaBloq.forEach(k => { const el = $(IDS[k]); if (el) el.value = ini[k]; });
+      if (r.calc) exibirCalc(r.calc);
       if (pagina === 'empresa' && E && E.aba === abaS && mes === mesS) {
         aviso(r.pulados.length ? 'Salvo (parcial). Células com fórmula não alteradas: ' + r.pulados.join(', ') : 'Salvo');
         google.script.run.withSuccessHandler(e => {
@@ -721,13 +739,94 @@ function renderEmpresaPres() {
   };
   const auto = forcar => { status(); if (!Object.keys(mudancas()).length) return; if (forcar || completo()) salvar(); };
 
+  // Número no texto? (X ou vazio não é número — vale 0 no cálculo, e o
+  // ICMS vira 'X' quando a saída não é número.)
+  const ehNumero = s => { s = String(s == null ? '' : s).replace(/[R$\s%]/g, ''); if (!s) return false; const n = s.indexOf(',') >= 0 ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s); return !isNaN(n); };
+  // Mostra os valores calculados na prévia (e espelha IR/CSLL nos campos
+  // só-leitura quando são calculados).
+  const exibirCalc = c => {
+    const el = $('calcPres');
+    if (el) {
+      const partes = ['ICMS ' + (c.icms === 'X' ? 'X' : (c.icms === '' ? '—' : dinheiro(c.icms)))];
+      partes.push('IBS ' + (c.ibs === '' || c.ibs == null ? '—' : dinheiro(c.ibs)));
+      partes.push('CBS ' + (c.cbs === '' || c.cbs == null ? '—' : dinheiro(c.cbs)));
+      if (trim && c.ir != null) partes.push('IR ' + dinheiro(c.ir));
+      if (trim && c.csll != null) partes.push('CSLL ' + dinheiro(c.csll));
+      el.textContent = partes.join(' · ');
+    }
+    const temPr = E.parametros && typeof E.parametros.presuncao === 'number';
+    if (trim && temPr) {
+      if (c.ir != null && $('pfir')) $('pfir').value = mF(c.ir);
+      if (c.csll != null && $('pfcsll')) $('pfcsll').value = mF(c.csll);
+    }
+  };
+  // Cálculo ao vivo enquanto digita (mesma regra do backend; CTE = 0).
+  const calcPres = () => {
+    const v = id => { const el = $(id); return el ? num(el.value) : 0; };
+    const prm = E.parametros || {};
+    const tIcms = typeof prm.icms === 'number' ? prm.icms : 0.12;
+    const saiEl = $('pfsai'), presEl = $('pfpres');
+    const sai = v('pfsai'), pres = v('pfpres');
+    const c = {};
+    // ICMS: 'X' quando a saída é 'X'; em branco quando está em branco.
+    const saiStr = saiEl ? saiEl.value : '';
+    c.icms = ehNumero(saiStr) ? Math.round(sai * tIcms * 100) / 100 : (String(saiStr).trim().toUpperCase() === 'X' ? 'X' : '');
+    const base = sai + pres;
+    const temNum = ehNumero(saiEl ? saiEl.value : '') || ehNumero(presEl ? presEl.value : '');
+    c.ibs = typeof prm.ibs === 'number' && temNum ? Math.round(base * prm.ibs * 100) / 100 : '';
+    c.cbs = typeof prm.cbs === 'number' && temNum ? Math.round(base * prm.cbs * 100) / 100 : '';
+    // IR/CSLL do trimestre: soma os 3 meses (o atual com o valor digitado).
+    const presunc = typeof prm.presuncao === 'number' ? prm.presuncao : null;
+    if (trim && presunc != null && E.cod !== '127') {
+      const ini3 = Math.floor(mes / 3) * 3;
+      let qSai = 0, qPres = 0;
+      for (let m = ini3; m < ini3 + 3; m++) {
+        const lm = E.meses[m];
+        qSai += m === mes ? sai : (typeof lm.sai === 'number' ? lm.sai : 0);
+        qPres += m === mes ? pres : (typeof lm.pres === 'number' ? lm.pres : 0);
+      }
+      const baseIR = qSai * 0.08 + qPres * presunc;
+      c.ir = Math.round((baseIR * 0.15 + Math.max(0, baseIR - 60000) * 0.10) * 100) / 100;
+      const baseCSLL = qSai * 0.12 + qPres * 0.32;
+      c.csll = Math.round(baseCSLL * 0.09 * 100) / 100;
+    }
+    exibirCalc(c);
+    return c;
+  };
+  // Os 5 campos de valores preenchidos (número ou X): salva sozinho.
+  const valoresCompletos = () => ['ent', 'sai', 'nfce', 'tom', 'pres'].every(k => { const el = $(IDS[k]); return el && el.value.trim() !== ''; });
+  // Parâmetros da empresa: salva ao sair do campo, igual à Cidade.
+  const ligarParametros = () => {
+    const mapa = { prIcms: 'icms', prIbs: 'ibs', prCbs: 'cbs', prPres: 'presuncao' };
+    Object.keys(mapa).forEach(id => {
+      const el = $(id);
+      if (!el) return;
+      el.value = pF((E.parametros || {})[mapa[id]]);
+      el.onchange = () => {
+        const k = mapa[id];
+        const p = {}; p[k] = el.value;
+        google.script.run.withSuccessHandler(() => {
+          E.parametros = E.parametros || {};
+          const s = String(el.value).replace(/[R$\s%]/g, '');
+          const n = s.indexOf(',') >= 0 ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s);
+          E.parametros[k] = (!s || isNaN(n)) ? '' : Math.round(n * 1e8) / 1e10;
+          el.value = E.parametros[k] === '' ? '' : pF(E.parametros[k]);
+          if (k === 'presuncao') { const tem = typeof E.parametros[k] === 'number'; if ($('pfir')) $('pfir').disabled = tem; if ($('pfcsll')) $('pfcsll').disabled = tem; }
+          calcPres();
+          aviso('Parâmetro salvo');
+        }).withFailureHandler(e => erro(e)).salvarParametros(E.cod, p);
+      };
+    });
+  };
+
   Object.keys(IDS).forEach(k => {
     const el = $(IDS[k]);
     if (!el) return;
-    el.addEventListener('input', () => { status(); });
-    el.addEventListener('change', () => auto(false));
+    el.addEventListener('input', () => { calcPres(); status(); });
+    el.addEventListener('change', () => { calcPres(); auto(false); if (!salvando && valoresCompletos() && Object.keys(mudancas()).length) salvar(); });
   });
-  status();
+  ligarParametros();
+  calcPres(); status();
 
   const marcado = k => norm(k) === 'FEITO';
   ['dime', 'sped', 'efd', 'ircsll', 'mit'].forEach(k => {

@@ -13,10 +13,11 @@ const S = { ano: 1, mes: 2, cod: 3, nome: 4, cnpj: 5, ent: 6, sai: 7, aliq: 8,
   sai2: 9, aliqSai2: 10, nfce: 11, aliqNfce: 12, cte: 13, aliqCte: 14,
   tom: 15, pres: 16, aliqS: 17, simples: 18, reinf: 19, pgdas: 20, sint: 21 };
 // Mapa fixo PRESUMIDO (1-based): Ano, Mês, Código, Nome, CNPJ, entrada,
-// saída, Nfce, Icms, Ibs, Cbs, IR, CSLL, DIME, SPED, EFD, IR/CSLL, MIT.
+// saída, Nfce, NFSe tomados, NFSe prestados, Icms, Ibs, Cbs, IR, CSLL,
+// DIME, SPED, EFD, IR/CSLL, MIT.
 const P = { ano: 1, mes: 2, cod: 3, nome: 4, cnpj: 5, ent: 6, sai: 7, nfce: 8,
-  icms: 9, ibs: 10, cbs: 11, ir: 12, csll: 13, dime: 14, sped: 15, efd: 16,
-  ircsll: 17, mit: 18 };
+  tom: 9, pres: 10, icms: 11, ibs: 12, cbs: 13, ir: 14, csll: 15, dime: 16,
+  sped: 17, efd: 18, ircsll: 19, mit: 20 };
 const TIPOS = { ent: 'num', sai: 'num', aliq: 'pct', sai2: 'num', aliqSai2: 'pct',
   nfce: 'num', aliqnfce: 'pct', cte: 'num', aliqcte: 'pct', tom: 'num',
   pres: 'num', aliqs: 'pct', reinf: 'mix', pgdas: 'txt', sint: 'txt',
@@ -26,12 +27,12 @@ const COLS = { ent: S.ent, sai: S.sai, aliq: S.aliq, sai2: S.sai2, aliqSai2: S.a
   nfce: S.nfce, aliqnfce: S.aliqNfce, cte: S.cte, aliqcte: S.aliqCte,
   tom: S.tom, pres: S.pres, aliqs: S.aliqS, reinf: S.reinf, pgdas: S.pgdas,
   sint: S.sint, ex0: S.sai2, exaliq0: S.aliqSai2 };
-const TIPOS_P = { ent: 'num', sai: 'num', nfce: 'num', icms: 'num', ibs: 'num',
-  cbs: 'num', ir: 'mix', csll: 'mix', dime: 'txt', sped: 'txt', efd: 'txt',
-  ircsll: 'txt', mit: 'txt' };
-const COLS_P = { ent: P.ent, sai: P.sai, nfce: P.nfce, icms: P.icms, ibs: P.ibs,
-  cbs: P.cbs, ir: P.ir, csll: P.csll, dime: P.dime, sped: P.sped, efd: P.efd,
-  ircsll: P.ircsll, mit: P.mit };
+const TIPOS_P = { ent: 'num', sai: 'num', nfce: 'num', tom: 'num', pres: 'num',
+  icms: 'num', ibs: 'num', cbs: 'num', ir: 'mix', csll: 'mix', dime: 'txt',
+  sped: 'txt', efd: 'txt', ircsll: 'txt', mit: 'txt' };
+const COLS_P = { ent: P.ent, sai: P.sai, nfce: P.nfce, tom: P.tom, pres: P.pres,
+  icms: P.icms, ibs: P.ibs, cbs: P.cbs, ir: P.ir, csll: P.csll, dime: P.dime,
+  sped: P.sped, efd: P.efd, ircsll: P.ircsll, mit: P.mit };
 // IR/CSLL só nos trimestres (meses 0-based: março, junho, setembro, dezembro).
 const TRIMESTRE = [2, 5, 8, 11];
 // 127 IGREJA: dados sempre em branco, 5 status com X o ano todo —
@@ -71,7 +72,7 @@ function obs_(criar) {
   let sh = planilha_().getSheetByName('Obs');
   if (!sh && criar) {
     sh = planilha_().insertSheet('Obs');
-    sh.appendRow(['Código', 'Observações']);
+    sh.appendRow(['Código', 'Observações', 'Cidade', 'ICMS', 'IBS', 'CBS', 'PRESUNÇÃO']);
   }
   return sh;
 }
@@ -141,18 +142,25 @@ function cadastro_() {
   return { simples: simples, presumido: presumido };
 }
 
-// Observações e cidade da empresa (aba Obs, colunas B e C).
+// Observações, cidade e parâmetros da empresa (aba Obs: B e C, D–G).
 function obsEmpresa_(cod) {
   let obsEditada = null, cidade = '';
+  const parametros = { icms: '', ibs: '', cbs: '', presuncao: '' };
   const so = obs_(false);
   if (so) {
     const r = linhaPorCod_(so, cod, false);
     if (r > 0) {
       obsEditada = String(so.getRange(r, 2).getValue());
       cidade = String(so.getRange(r, 3).getValue() || '').trim();
+      // Parâmetros (fração, ex.: 0,12 = 12%) ou '' quando vazio.
+      const chaves = ['icms', 'ibs', 'cbs', 'presuncao'];
+      chaves.forEach((k, i) => {
+        const v = so.getRange(r, 4 + i).getValue();
+        parametros[k] = typeof v === 'number' ? v : (disp_(v) === '' ? '' : v);
+      });
     }
   }
-  return { obsEditada: obsEditada, cidade: cidade };
+  return { obsEditada: obsEditada, cidade: cidade, parametros: parametros };
 }
 
 // Valores de uma coluna da tabela, um por mês (ano e código dados).
@@ -279,24 +287,26 @@ function getEmpresaPres_(e, ano, obs) {
   const pp = planilha_().getSheetByName('PRESUMIDO');
   const vals = pp ? pp.getDataRange().getValues() : null;
   const col = c => colMeses_(vals, ano, e.cod, c);
-  const ent = col(P.ent), sai = col(P.sai), nfce = col(P.nfce), icms = col(P.icms),
+  const ent = col(P.ent), sai = col(P.sai), nfce = col(P.nfce),
+    tom = col(P.tom), pres = col(P.pres), icms = col(P.icms),
     ibs = col(P.ibs), cbs = col(P.cbs), ir = col(P.ir), csll = col(P.csll),
     dime = col(P.dime), sped = col(P.sped), efd = col(P.efd),
     ircsll = col(P.ircsll), mit = col(P.mit);
   const todosX = arr => arr.length === 12 && arr.every(x => disp_(x).toUpperCase() === 'X');
   const meses = MESES.map((_, i) => ({
-    ent: ent[i], sai: sai[i], nfce: nfce[i], icms: icms[i], ibs: ibs[i],
-    cbs: cbs[i], ir: ir[i], csll: csll[i], dime: dime[i], sped: sped[i],
-    efd: efd[i], ircsll: ircsll[i], mit: mit[i]
+    ent: ent[i], sai: sai[i], nfce: nfce[i], tom: tom[i], pres: pres[i],
+    icms: icms[i], ibs: ibs[i], cbs: cbs[i], ir: ir[i], csll: csll[i],
+    dime: dime[i], sped: sped[i], efd: efd[i], ircsll: ircsll[i], mit: mit[i]
   }));
   const nst = MESES.map((_, i) => [dime[i], sped[i], efd[i], ircsll[i], mit[i]]
     .filter(x => disp_(x) !== '').length);
   const status = nst.map(n => n === 5 ? 'FEITO' : '');
   return {
     aba: e.cod, regime: 'presumido', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
-    cidade: obs.cidade, meses: meses,
+    cidade: obs.cidade, meses: meses, parametros: obs.parametros,
     // Valores com X o ano todo desativam o campo; status sempre ativos.
     ativos: { ent: !todosX(ent), sai: !todosX(sai), nfce: !todosX(nfce),
+      tom: !todosX(tom), pres: !todosX(pres),
       icms: !todosX(icms), ibs: !todosX(ibs), cbs: !todosX(cbs),
       ir: !todosX(ir), csll: !todosX(csll),
       dime: true, sped: true, efd: true, ircsll: true, mit: true },
@@ -372,7 +382,86 @@ function salvarMes(cod, mes, dados) {
   }
 }
 
-// Salva o mês do Presumido (sem total calculado; IR/CSLL só no trimestre).
+// Escreve um valor calculado respeitando fórmula na célula: com fórmula,
+// registra em pulados e não sobrescreve.
+function gravarCalc_(sh, linha, formulas, col, chave, valor, pulados, puladosCampos) {
+  if (formulas[col - 1]) { pulados.push(sh.getRange(linha, col).getA1Notation()); puladosCampos.push(chave); return; }
+  const cel = sh.getRange(linha, col);
+  if (valor === '' || valor == null) cel.clearContent(); else cel.setValue(valor);
+}
+
+// Somas do trimestre (3 meses) de SAIDA e PRESTADOS, lidas da tabela.
+// X/branco vale 0. mes é 0-based; o trimestre é o do mês dado.
+function somasTrimestre_(sh, ano, cod, mes) {
+  const vals = sh.getDataRange().getValues();
+  const ini = Math.floor(mes / 3) * 3; // 0, 3, 6 ou 9
+  let qSai = 0, qPres = 0;
+  for (let m = ini; m < ini + 3; m++) {
+    const lin = linhaTabela_(vals, ano, m + 1, cod);
+    if (lin < 0) continue;
+    const row = vals[lin - 1];
+    qSai += typeof row[P.sai - 1] === 'number' ? row[P.sai - 1] : 0;
+    qPres += typeof row[P.pres - 1] === 'number' ? row[P.pres - 1] : 0;
+  }
+  return { qSai: qSai, qPres: qPres };
+}
+
+// Recalcula e grava os campos calculados do Presumido numa linha.
+// ICMS = saída × taxa ICMS (padrão 12%); 'X' quando a saída é 'X',
+// em branco quando a saída está em branco (igual ao histórico migrado).
+// IBS/CBS = (saída + prestados) × taxa; em branco quando a taxa está vazia
+// ou quando saída e prestados são ambos não-numéricos (X/branco vale 0).
+// IR/CSLL só em mês de trimestre e com PRESUNÇÃO preenchida (exceto a 127):
+// base IR = (SAIDA trim × 8%) + (PRES trim × PRESUNÇÃO);
+// IR = base IR × 15% + 10% sobre o que passar de 60.000;
+// base CSLL = (SAIDA trim × 12%) + (PRES trim × 32% — fixo);
+// CSLL = base CSLL × 9%. Arredonda só no fim, com precisão total no meio.
+// soIrCsll=true grava só IR/CSLL (propagação para o fechamento do trimestre).
+// Devolve os valores calculados.
+function recalcularPresumido_(sh, linha, formulas, params, presuncao, mes, igreja, pulados, puladosCampos, soIrCsll) {
+  const out = {};
+  // 127 IGREJA: dados sempre em branco — nunca recalcula nada.
+  if (igreja) return out;
+  const r = sh.getRange(linha, 1, 1, 20).getValues()[0];
+  const nn = x => typeof x === 'number' ? x : 0;
+  const isNum = x => typeof x === 'number';
+  const saiV = r[P.sai - 1], presV = r[P.pres - 1];
+  if (!soIrCsll) {
+    const taxaIcms = typeof params.icms === 'number' ? params.icms : 0.12;
+    // ICMS: 'X' quando a saída é 'X'; em branco quando a saída está em
+    // branco (igual ao histórico migrado); número nos demais casos.
+    const icms = isNum(saiV) ? Math.round(saiV * taxaIcms * 100) / 100
+      : (String(saiV).toUpperCase() === 'X' ? 'X' : '');
+    out.icms = icms;
+    gravarCalc_(sh, linha, formulas, P.icms, 'icms', icms, pulados, puladosCampos);
+    ['ibs', 'cbs'].forEach(k => {
+      const t = typeof params[k] === 'number' ? params[k] : null;
+      let v = '';
+      if (t != null && (isNum(saiV) || isNum(presV))) v = Math.round((nn(saiV) + nn(presV)) * t * 100) / 100;
+      out[k] = v;
+      gravarCalc_(sh, linha, formulas, P[k], k, v, pulados, puladosCampos);
+    });
+  }
+  const trim = TRIMESTRE.indexOf(mes) >= 0;
+  if (trim && presuncao != null && !igreja) {
+    const ano = Number(r[P.ano - 1]);
+    const cod = String(r[P.cod - 1]);
+    const s = somasTrimestre_(sh, ano, cod, mes);
+    const baseIR = s.qSai * 0.08 + s.qPres * presuncao;
+    const ir = Math.round((baseIR * 0.15 + Math.max(0, baseIR - 60000) * 0.10) * 100) / 100;
+    // CSLL: SAIDA × 12% + PRESTADOS × 32% (fixo — verificado na 169:
+    // IR usa 16% nos prestados, CSLL usa 32%), × 9%.
+    const baseCSLL = s.qSai * 0.12 + s.qPres * 0.32;
+    const csll = Math.round(baseCSLL * 0.09 * 100) / 100;
+    out.ir = ir; out.csll = csll;
+    gravarCalc_(sh, linha, formulas, P.ir, 'ir', ir, pulados, puladosCampos);
+    gravarCalc_(sh, linha, formulas, P.csll, 'csll', csll, pulados, puladosCampos);
+  }
+  return out;
+}
+
+// Salva o mês do Presumido: ICMS/IBS/CBS e (no trimestre, com PRESUNÇÃO)
+// IR/CSLL são recalculados no backend; o frontend só mostra a prévia.
 function salvarMesPresumido(cod, mes, dados) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -389,25 +478,30 @@ function salvarMesPresumido(cod, mes, dados) {
       const cad = cadastro_();
       const e = cad.presumido.find(x => x.cod === cod);
       if (!e) throw new Error('Empresa não encontrada: ' + cod);
-      const nova = Array(18).fill('');
+      const nova = Array(20).fill('');
       nova[0] = ano; nova[1] = mesNum; nova[2] = Number(cod);
       nova[3] = e.nome; nova[4] = e.cnpj;
       // Mês fora do trimestre: IR/CSLL nascem '---' e o status X
       // (exceto a 127, que fica tudo em branco).
-      if (!trim && !igreja) { nova[11] = '---'; nova[12] = '---'; nova[16] = 'X'; }
+      if (!trim && !igreja) { nova[13] = '---'; nova[14] = '---'; nova[18] = 'X'; }
       sh.appendRow(nova);
       linha = sh.getLastRow();
       sh.getRange(linha, P.cnpj).setNumberFormat('@').setValue(e.cnpj);
       vals = sh.getDataRange().getValues();
     }
-    const formulas = sh.getRange(linha, 1, 1, 18).getFormulas()[0];
+    const formulas = sh.getRange(linha, 1, 1, 20).getFormulas()[0];
+    const params = obsEmpresa_(cod).parametros || {};
+    const presuncao = typeof params.presuncao === 'number' ? params.presuncao : null;
     const novos = {};
     Object.keys(dados).forEach(k => { const tipo = TIPOS_P[k]; if (tipo) novos[k] = converter_(tipo, dados[k]); });
-    // Normalização trimestral: fora do trimestre, IR/CSLL vazios viram
-    // '---' e o status vazio vira X (exceto a 127).
+    // Campos calculados nunca vêm do payload: o backend é a fonte da verdade.
+    delete novos.icms; delete novos.ibs; delete novos.cbs;
+    // Com PRESUNÇÃO e no trimestre, IR/CSLL também são calculados.
+    if (trim && presuncao != null && !igreja) { delete novos.ir; delete novos.csll; }
+    // Normalização trimestral: fora do trimestre, IR/CSLL são '---' e o
+    // status vazio vira X (exceto a 127).
     if (!trim && !igreja) {
-      if ('ir' in novos && novos.ir === '') novos.ir = '---';
-      if ('csll' in novos && novos.csll === '') novos.csll = '---';
+      novos.ir = '---'; novos.csll = '---';
       if ('ircsll' in novos && novos.ircsll === '') novos.ircsll = 'X';
     }
 
@@ -421,8 +515,26 @@ function salvarMesPresumido(cod, mes, dados) {
       if (novos[k] === '') cel.clearContent(); else cel.setValue(novos[k]);
     });
 
+    // Recálculo no backend (ICMS/IBS/CBS sempre; IR/CSLL no trimestre).
+    const calc = recalcularPresumido_(sh, linha, formulas, params, presuncao, mes, igreja, pulados, puladosCampos, false);
+
+    // Propagação: ao salvar qualquer mês, se o fechamento do trimestre já
+    // tiver linha, recalcula o IR/CSLL dele (a correção de um mês não
+    // deixa o fechamento desatualizado). Exceto a 127.
+    if (presuncao != null && !igreja) {
+      const fech = TRIMESTRE.find(t => Math.floor(t / 3) === Math.floor(mes / 3));
+      if (fech != null && fech !== mes) {
+        const v2 = sh.getDataRange().getValues();
+        const linF = linhaTabela_(v2, ano, fech + 1, cod);
+        if (linF > 0) {
+          const formF = sh.getRange(linF, 1, 1, 20).getFormulas()[0];
+          recalcularPresumido_(sh, linF, formF, params, presuncao, fech, igreja, pulados, puladosCampos, true);
+        }
+      }
+    }
+
     CacheService.getScriptCache().remove('empresas3');
-    return { pulados: pulados, puladosCampos: puladosCampos };
+    return { pulados: pulados, puladosCampos: puladosCampos, calc: calc };
   } finally {
     lock.releaseLock();
   }
@@ -451,6 +563,31 @@ function salvarCidade(cod, cidade) {
     if (!sh.getRange(1, 3).getValue()) sh.getRange(1, 3).setValue('Cidade');
     const r = linhaPorCod_(sh, cod, true);
     sh.getRange(r, 3).setNumberFormat('@').setValue(String(cidade || '').trim().toUpperCase());
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Parâmetros do Presumido (ICMS, IBS, CBS, PRESUNÇÃO): um por empresa,
+// guardados na aba "Obs" (colunas D–G), salvos ao sair do campo como a
+// Cidade. Só grava as chaves presentes em p. Tolera Obs antiga só com
+// A–C (cria os cabeçalhos D–G se faltarem).
+function salvarParametros(cod, p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = obs_(true);
+    ['ICMS', 'IBS', 'CBS', 'PRESUNÇÃO'].forEach((h, i) => {
+      if (!sh.getRange(1, 4 + i).getValue()) sh.getRange(1, 4 + i).setValue(h);
+    });
+    const r = linhaPorCod_(sh, cod, true);
+    ['icms', 'ibs', 'cbs', 'presuncao'].forEach((k, i) => {
+      if (!(k in p)) return;
+      const cel = sh.getRange(r, 4 + i);
+      const v = converter_('pct', p[k]);
+      if (v === '') cel.clearContent(); else cel.setValue(v);
+    });
+    return { ok: true };
   } finally {
     lock.releaseLock();
   }
@@ -500,7 +637,7 @@ function criarEmpresa(d) {
         if (disp_(gv[r] && gv[r][0]) === '') { linha = r + 1; break; }
       }
       if (linha < 0) throw new Error('Sem espaço na GERAL para mais empresas do Presumido');
-      const cols = ['N', 'O', 'P', 'Q', 'R'];
+      const cols = ['P', 'Q', 'R', 'S', 'T'];
       g.getRange(linha, 1).setValue(Number(cod));
       g.getRange(linha, 2).setValue(nome);
       g.getRange(linha, 3).setNumberFormat('@').setValue(cnpj);
