@@ -107,7 +107,7 @@
   .caixa { background:#fff; border-radius:14px; padding:20px; width:min(560px,94vw); max-height:92vh; overflow:auto; }
   .caixa h3 { margin:0 0 12px; font-size:18px; }
   .caixa label { display:block; font-size:12px; color:#5c6e6a; margin-bottom:10px; }
-  .caixa label input[type=text], .caixa textarea { display:block; width:100%; margin-top:3px; }
+  .caixa label input[type=text], .caixa textarea, .caixa label select { display:block; width:100%; margin-top:3px; }
   .g2 { display:grid; grid-template-columns:1fr 2fr; gap:10px; }
   .caixa fieldset { border:1px solid var(--linha); border-radius:10px; margin:0 0 10px; padding:8px 12px 4px; }
   .caixa legend { font-size:12px; font-weight:800; padding:0 4px; }
@@ -119,6 +119,7 @@
 <header>
   <h1>Simples / Presumido</h1>
   <div class="abas"><button id="aGeral" class="on">Geral</button><button id="aEmp">Empresa</button></div>
+  <div class="abas" id="regimes"><button id="rSimples" class="on">Simples</button><button id="rPres">Presumido</button></div>
   <select id="mes" aria-label="Mês"></select>
   <div class="abas" id="filtro"><button id="fTodos" class="on">Todos</button><button id="fPend">Não concluídos</button><button id="fPrio" title="Marcar empresas prioritárias">★ Prioridade</button></div>
   <button class="nova" id="nova">+ Nova empresa</button>
@@ -130,16 +131,22 @@
 
 <script>
 const MESES = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
-const IDS = { ent:'fent', sai:'fsai', nfce:'fnfce', cte:'fcte', aliq:'faliq', tom:'ftom', pres:'fpres', aliqs:'faliqs', reinf:'freinf', pgdas:'fpgdas', sint:'fsint' };
-const ID2K = {}; Object.keys(IDS).forEach(k => ID2K[IDS[k]] = k);
-const IDS_FIXOS = Object.keys(IDS); // campos dinâmicos (extras, alíquota do CTE) entram e saem por empresa
-const TIPOS = [['ent','NF-e entradas'],['sai','NF-e saídas'],['nfce','NFC-e (saída)'],['cte','CTE / Recibo'],['tom','NFS-e tomados'],['pres','NFS-e prestados'],['reinf','REINF'],['sint','Sintegra']];
-let D = null, E = null, aba = null, pagina = 'geral', mudancasFn = null, mes = (new Date().getMonth() + 11) % 12;
+let Draw = null, D = null, E = null, aba = null, pagina = 'geral', mudancasFn = null, mes = (new Date().getMonth() + 11) % 12;
+let regime = 'simples';
+// Campos do formulário por regime (id do input -> chave do dado).
+const IDS_SIMPLES = { ent:'fent', sai:'fsai', nfce:'fnfce', cte:'fcte', aliq:'faliq', tom:'ftom', pres:'fpres', aliqs:'faliqs', reinf:'freinf', pgdas:'fpgdas', sint:'fsint' };
+const IDS_PRES = { ent:'pfent', sai:'pfsai', nfce:'pfnfce', icms:'pficms', ibs:'pfibs', cbs:'pfcbs', ir:'pfir', csll:'pfcsll', dime:'fdime', sped:'fsped', efd:'fefd', ircsll:'fircsll', mit:'fmit' };
+// (os 5 status usam id 'f…' porque o ck() monta o campo como 'f'+chave —
+// igual a pgdas/sint no Simples — senão o mudancas() não os enxergaria)
+const ROTULOS = { ent:'Entradas', sai:'Saídas', nfce:'NFC-e', cte:'CTE / Recibo', aliq:'Alíquota', aliqnfce:'Alíquota NFC-e', aliqcte:'Alíquota CTE', tom:'Tomador', pres:'Prestador', aliqs:'Alíquota NFS-e', reinf:'REINF', pgdas:'PGDAS', sint:'Sintegra', icms:'Icms', ibs:'Ibs', cbs:'Cbs', ir:'IR', csll:'CSLL', dime:'DIME', sped:'SPED', efd:'EFD', ircsll:'IR/CSLL', mit:'MIT' };
+const IDS = {}, ID2K = {}, ROTULO_CAMPO = {};
+// Troca o mapa de campos (o render de cada regime chama antes de montar o form).
+function resetIDS(map) { Object.keys(IDS).forEach(k => { delete ID2K[IDS[k]]; delete ROTULO_CAMPO[k]; delete IDS[k]; }); Object.keys(map).forEach(k => { IDS[k] = map[k]; ID2K[map[k]] = k; ROTULO_CAMPO[k] = ROTULOS[k] || k; }); }
+resetIDS(IDS_SIMPLES);
 // B4: guarda de concorrência — cada pedido de empresa ganha um número de
 // sequência; respostas de pedidos antigos são ignoradas.
 let seqEmpresa = 0, carregandoEmpresa = false;
-// B1: rótulos dos campos, para avisar qual campo tem fórmula na planilha.
-const ROTULO_CAMPO = { ent:'Entradas', sai:'Saídas', nfce:'NFC-e', cte:'CTE / Recibo', aliq:'Alíquota', tom:'Tomador', pres:'Prestador', aliqs:'Alíquota NFS-e', reinf:'REINF', pgdas:'PGDAS', sint:'Sintegra' };
+// B1: rótulos dos campos (ROTULO_CAMPO), para avisar qual campo tem fórmula na planilha.
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dinheiro = n => typeof n === 'number' ? n.toLocaleString('pt-BR', {style:'currency', currency:'BRL'}) : esc(n);
@@ -159,6 +166,8 @@ $('mes').value = mes;
 $('mes').onchange = () => { if (carregandoEmpresa) { $('mes').value = mes; return; } if (!sair()) { $('mes').value = mes; return; } mes = Number($('mes').value); render(); };
 $('aGeral').onclick = () => ir('geral');
 $('aEmp').onclick = () => ir('empresa');
+$('rSimples').onclick = () => setRegime('simples');
+$('rPres').onclick = () => setRegime('presumido');
 $('nova').onclick = () => abrirNova();
 window.addEventListener('resize', ajustar);
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape') $('modal').className = ''; });
@@ -175,17 +184,34 @@ function ir(p) {
   render();
 }
 function carregar() {
-  google.script.run.withSuccessHandler(d => { D = d; render(); }).withFailureHandler(erro).getGeral();
+  google.script.run.withSuccessHandler(d => { Draw = d; setD(); }).withFailureHandler(erro).getGeral();
+}
+// D.empresas é sempre a lista do regime atual; Draw guarda os dois regimes.
+function setD() { D = { ano: Draw.ano, empresas: regime === 'simples' ? Draw.simples : Draw.presumido }; render(); }
+function syncD() { if (Draw) D.empresas = regime === 'simples' ? Draw.simples : Draw.presumido; }
+function setRegime(r) {
+  if (r === regime) return;
+  if (!sair()) return;
+  regime = r;
+  $('rSimples').className = r === 'simples' ? 'on' : '';
+  $('rPres').className = r === 'presumido' ? 'on' : '';
+  aba = ''; E = null; mudancasFn = null;
+  pagina = 'geral';
+  $('aGeral').className = 'on'; $('aEmp').className = '';
+  $('filtro').style.display = ''; $('nova').style.display = '';
+  setD();
 }
 function contadores() {
   const L = D.empresas;
-  const c = [['empresas', L.length], ['sem PGDAS', L.filter(e => vazio(e.pgdas[mes])).length], ['sem Sintegra', L.filter(e => vazio(e.sint[mes])).length]];
+  const c = regime === 'presumido'
+    ? [['empresas', L.length], ['concluídas', L.filter(e => e.status[mes] === 'FEITO').length], ['faltam', L.filter(e => e.status[mes] !== 'FEITO').length]]
+    : [['empresas', L.length], ['sem PGDAS', L.filter(e => vazio(e.pgdas[mes])).length], ['sem Sintegra', L.filter(e => vazio(e.sint[mes])).length]];
   $('contadores').innerHTML = c.map(([t, n]) => `<div><b>${n}</b>${t}</div>`).join('');
 }
 function render() {
   if (!D) return;
   contadores();
-  pagina === 'geral' ? renderGeral() : renderEmpresa();
+  pagina === 'geral' ? renderGeral() : (regime === 'presumido' ? renderEmpresaPres() : renderEmpresa());
 }
 
 /* ---------- Página 1: Geral ————— */
@@ -197,22 +223,28 @@ $('fPend').onclick = () => { soPend = true; render(); };
 let marcando = false;
 $('fPrio').onclick = () => { marcando = !marcando; $('fPrio').className = marcando ? 'on' : ''; $('tela').classList.toggle('marcando', marcando); };
 const chip = v => vazio(v) ? '<span></span>' : `<span class="chip" title="${esc(v)}">${esc(v)}</span>`;
-const pend = e => vazio(e.pgdas[mes]) || vazio(e.sint[mes]);
-const CAB = '<div class="th"><span>Cód.</span><span>Empresa</span><span>CNPJ</span><span>PGDAS</span><span>Sintegra</span></div>';
+const pend = e => regime === 'presumido' ? e.status[mes] !== 'FEITO' : (vazio(e.pgdas[mes]) || vazio(e.sint[mes]));
+const CABhtml = () => regime === 'presumido'
+  ? '<div class="th"><span>Cód.</span><span>Empresa</span><span>CNPJ</span><span>Status</span><span>Feitos</span></div>'
+  : '<div class="th"><span>Cód.</span><span>Empresa</span><span>CNPJ</span><span>PGDAS</span><span>Sintegra</span></div>';
+const linhaGeral = e => {
+  const base = `<div class="lin${soPend && !pend(e) ? ' oculta' : ''}${e.prio ? ' prio' : ''}" data-aba="${esc(e.aba)}" title="${esc(e.nome)}">
+      <span class="c">${esc(e.cod)}</span><span class="n">${esc(e.nome)}</span><span class="j">${esc(e.cnpj)}</span>`;
+  return regime === 'presumido'
+    ? base + `${chip(e.status[mes])}<span class="chip">${e.nst[mes]}/5</span></div>`
+    : base + `${chip(e.pgdas[mes])}${chip(e.sint[mes])}</div>`;
+};
 function renderGeral() {
   mudancasFn = null;
   $('fTodos').className = soPend ? '' : 'on'; $('fPend').className = soPend ? 'on' : '';
   if (soPend && !D.empresas.some(pend)) {
     $('tela').className = '';
-    $('tela').innerHTML = '<div class="vazio">Nenhuma empresa com PGDAS ou Sintegra em branco em ' + MESES[mes].toLowerCase() + '.</div>';
+    $('tela').innerHTML = '<div class="vazio">' + (regime === 'presumido' ? 'Nenhuma empresa do Presumido com status incompleto em ' : 'Nenhuma empresa com PGDAS ou Sintegra em branco em ') + MESES[mes].toLowerCase() + '.</div>';
     return;
   }
   $('tela').className = 'geral' + (marcando ? ' marcando' : '');
   // com o filtro, as concluídas ficam invisíveis e as outras não saem do lugar
-  $('tela').innerHTML = '<div id="cabg">' + CAB + '</div><div id="grade">' + D.empresas.map(e =>
-    `<div class="lin${soPend && !pend(e) ? ' oculta' : ''}${e.prio ? ' prio' : ''}" data-aba="${esc(e.aba)}" title="${esc(e.nome)}">
-      <span class="c">${esc(e.cod)}</span><span class="n">${esc(e.nome)}</span><span class="j">${esc(e.cnpj)}</span>${chip(e.pgdas[mes])}${chip(e.sint[mes])}</div>`
-  ).join('') + '</div>';
+  $('tela').innerHTML = '<div id="cabg">' + CABhtml() + '</div><div id="grade">' + D.empresas.map(linhaGeral).join('') + '</div>';
   document.querySelectorAll('.lin').forEach(t => t.onclick = () => {
     if (marcando) {
       const emp = D.empresas.find(x => x.aba === t.dataset.aba);
@@ -238,32 +270,35 @@ function ajustar() {
   g.style.overflowY = R * rh + (R - 1) * gap > h + 2 ? 'auto' : 'hidden';
   const cab = $('cabg');
   cab.style.gridTemplateColumns = `repeat(${C}, minmax(0, 1fr))`;
-  cab.innerHTML = Array(C).fill(CAB).join('');
+  cab.innerHTML = Array(C).fill(CABhtml()).join('');
 }
 
 /* ---------- Nova empresa ————— */
 function abrirNova() {
-  const prox = Math.max(0, ...D.empresas.map(e => Number(e.cod))) + 1;
+  const prox = Math.max(0, ...Draw.simples.map(e => Number(e.cod)), ...Draw.presumido.map(e => Number(e.cod))) + 1;
   $('modal').innerHTML = `<div class="caixa" role="dialog" aria-modal="true" aria-label="Nova empresa">
     <h3>Nova empresa</h3>
     <div class="g2"><label>Código<input type="text" id="nCod" value="${prox}" autocomplete="off"></label>
       <label>CNPJ<input type="text" id="nCnpj" placeholder="Somente números" autocomplete="off"></label></div>
     <label>Nome da empresa<input type="text" id="nNome" autocomplete="off"></label>
-    <fieldset><legend>Que tipo de nota emite?</legend><div class="ops">${TIPOS.map(([k, t]) => `<label class="op"><input type="checkbox" id="n_${k}"> ${t}</label>`).join('')}</div></fieldset>
+    <label>Regime<select id="nRegime"><option value="simples">Simples Nacional</option><option value="presumido">Lucro Presumido</option></select></label>
     <label>Observações (usuário, senha…)<textarea id="nObs" rows="3"></textarea></label>
     <div class="dir"><button class="btn" id="nCan">Cancelar</button><button class="btn pri" id="nOk">Criar empresa</button></div></div>`;
   $('modal').className = 'on';
   $('nNome').focus();
   $('nCan').onclick = () => { $('modal').className = ''; };
   $('nOk').onclick = () => {
-    const tipos = {}; TIPOS.forEach(([k]) => tipos[k] = $('n_' + k).checked);
-    const d = { cod: $('nCod').value.trim(), nome: $('nNome').value.trim(), cnpj: $('nCnpj').value, obs: $('nObs').value, tipos };
+    const d = { cod: $('nCod').value.trim(), nome: $('nNome').value.trim(), cnpj: $('nCnpj').value, regime: $('nRegime').value, obs: $('nObs').value };
     if (!/^\d+$/.test(d.cod)) return alert('Informe um código numérico.');
     if (!d.nome) return alert('Informe o nome da empresa.');
     $('nOk').disabled = true; $('nOk').textContent = 'Criando…';
     google.script.run.withSuccessHandler(r => {
       $('modal').className = '';
-      google.script.run.withSuccessHandler(dd => { D = dd; aba = r.aba; E = null; ir('empresa'); aviso('Empresa criada'); }).getGeral();
+      google.script.run.withSuccessHandler(dd => {
+        Draw = dd;
+        if (r.regime !== regime) { regime = r.regime; $('rSimples').className = regime === 'simples' ? 'on' : ''; $('rPres').className = regime === 'presumido' ? 'on' : ''; }
+        aba = r.cod; E = null; setD(); ir('empresa'); aviso('Empresa criada');
+      }).getGeral();
     }).withFailureHandler(e => { $('nOk').disabled = false; $('nOk').textContent = 'Criar empresa'; erro(e); }).criarEmpresa(d);
   };
 }
@@ -289,8 +324,8 @@ function abrirEmpresa(a) {
     // senão mostra o seletor com a mensagem de erro.
     erro(e);
     aba = abaAnterior; E = empresaAnterior;
-    if (pagina === 'empresa') renderEmpresa();
-  }).getEmpresa(a);
+    if (pagina === 'empresa') render();
+  }).getEmpresa(a, regime);
   return true;
 }
 function seletor() {
@@ -323,6 +358,9 @@ function pill(v) { return vazio(v) ? '' : `<span class="chip">${esc(v)}</span>`;
 // aparece quando o extra é 2ª saída/2º prestador, ou quando sua alíquota
 // difere da alíquota da saída (MAQ. na 101 usa a mesma, então não aparece).
 const difAliqCte = () => (E.meses || []).some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
+// Alíquota do NFC-e só ganha coluna/campo próprio quando difere da
+// alíquota da saída em algum mês (no padrão são iguais).
+const difAliqNfce = () => (E.meses || []).some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
 const mostraAliqEx = x => x.chave !== 'extra' || (x.aliqVal || []).some((v, i) => (v || 0) !== ((E.meses[i] || {}).aliq || 0));
 // NFC-e só aparece quando a empresa tem (coluna própria ou aba auxiliar);
 // sem ela, some o módulo do formulário e a coluna da tabela (ex.: 182).
@@ -338,7 +376,7 @@ function linhaTab(l, i) {
   // a linha fica cinza claro, inclusive a do mês atual.
   const feito = !vazio(l.pgdas) && !vazio(l.sint);
   const cls = [i === mes ? 'atual' : '', feito ? 'feito' : ''].filter(Boolean).join(' ');
-  return `<tr class="${cls}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${temNfce() ? `<td>${m(E.nfce[i])}</td>` : ''}<td>${m(l.cte)}</td>${difAliqCte() ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
+  return `<tr class="${cls}"><td>${MESES[i]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${temNfce() ? `<td>${m(E.nfce[i])}</td>` : ''}${temNfce() && difAliqNfce() ? `<td>${pct(l.aliqnfce)}</td>` : ''}<td>${m(l.cte)}</td>${difAliqCte() ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
 }
 const tabelaHtml = () => {
   const ex = E.extras || [];
@@ -349,7 +387,7 @@ const tabelaHtml = () => {
   const nNf = 3 + exNf.reduce((s, x) => s + (mostraAliqEx(x) ? 2 : 1), 0); // Entradas, Saídas, Alíq. + extras
   const nNfs = 2 + exNfs.reduce((s, x) => s + (mostraAliqEx(x) ? 2 : 1), 0); // Tomador, Prestador + extras
   return `<table>
-  <tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${temNfce() ? '<th rowspan="2">Saída NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${difAliqCte() ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
+  <tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${temNfce() ? '<th rowspan="2">Saída NFC-e</th>' : ''}${temNfce() && difAliqNfce() ? '<th rowspan="2">Alíq. NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${difAliqCte() ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
   <tr><th class="g nfe">Entradas</th><th class="g nfe">${temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas'}</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>
   ${E.meses.map(linhaTab).join('')}</table>`;
 };
@@ -400,9 +438,10 @@ function renderEmpresa() {
   // Campos dinâmicos da empresa anterior saem de IDS/ID2K e os da
   // empresa atual entram antes do formulário ser montado — o cp() precisa
   // do ID2K para desativar campos de colunas só com X.
-  Object.keys(IDS).forEach(k => { if (IDS_FIXOS.indexOf(k) < 0) { delete ID2K[IDS[k]]; delete ROTULO_CAMPO[k]; delete IDS[k]; } });
+  resetIDS(IDS_SIMPLES);
   (E.extras || []).forEach((x, i) => { IDS['ex' + i] = 'fex' + i; ID2K['fex' + i] = 'ex' + i; ROTULO_CAMPO['ex' + i] = x.rotulo; if (mostraAliqEx(x)) { IDS['exaliq' + i] = 'fexaliq' + i; ID2K['fexaliq' + i] = 'exaliq' + i; ROTULO_CAMPO['exaliq' + i] = 'Alíquota ' + x.rotulo; } });
   if (difAliqCte()) { IDS['aliqcte'] = 'faliqcte'; ID2K['faliqcte'] = 'aliqcte'; ROTULO_CAMPO['aliqcte'] = 'Alíquota CTE'; }
+  if (difAliqNfce()) { IDS['aliqnfce'] = 'faliqnfce'; ID2K['faliqnfce'] = 'aliqnfce'; ROTULO_CAMPO['aliqnfce'] = 'Alíquota NFC-e'; }
   $('tela').innerHTML = seletor() + `
     <div class="painel" id="tab">${tabelaHtml()}</div>
     <div class="painel"><div class="cab"><span id="st" class="st"></span></div>
@@ -411,12 +450,13 @@ function renderEmpresa() {
         ${gr('', 'Alíquota', cp('faliq', '%'))}
         ${(E.extras || []).map((x, i) => (x.grupo || 'nf') === 'nf' ? gr('', x.rotulo, cp('fex' + i, 'Valor') + (mostraAliqEx(x) ? cp('fexaliq' + i, 'Alíquota %') : '')) : '').join('')}
         ${temNfce() ? gr('', 'NFC-e', cp('fnfce', 'Saída')) : ''}
+        ${temNfce() && difAliqNfce() ? gr('', 'Alíquota NFC-e', cp('faliqnfce', '%')) : ''}
         ${gr('', 'CTE / Recibo', cp('fcte', 'Valor'))}
         ${difAliqCte() ? gr('', 'Alíquota CTE', cp('faliqcte', '%')) : ''}
         ${gr('nfs', 'NFS-e', cp('ftom', 'Tomador') + cp('fpres', 'Prestador'))}
         ${(E.extras || []).map((x, i) => x.grupo === 'nfs' ? gr('', x.rotulo, cp('fex' + i, 'Valor') + (mostraAliqEx(x) ? cp('fexaliq' + i, 'Alíquota %') : '')) : '').join('')}
         ${gr('', 'Alíq. NFS-e', cp('faliqs', '%'))}
-        ${gr('', 'Simples Nacional', '<div id="simples" title="(Saída SEM SUB × alíquota) + (Saída COM SUB × alíquota) + (CTE × alíquota) + (Prestador × alíquota NFS-e)">R$ 0,00</div>')}
+        ${gr('', 'Simples Nacional', '<div id="simples" title="(Saída SEM SUB × alíquota) + (Saída COM SUB × alíquota) + (NFC-e × alíquota) + (CTE × alíquota) + (Prestador × alíquota NFS-e)">R$ 0,00</div>')}
         ${gr('', 'REINF', cp('freinf', 'Valor'))}
         ${gr('', 'PGDAS', ck('pgdas'))}
         ${gr('', 'Sintegra', ck('sint'))}
@@ -445,7 +485,7 @@ function renderEmpresa() {
   // (ex.: 74, 76, 145, 182) e ganha campo próprio quando difere.
   const extraSimples = typeof l.extra === 'number' ? l.extra : 0;
   const aliqCteDec = typeof l.aliqcte === 'number' ? l.aliqcte : null;
-  const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint), aliqcte:pF(l.aliqcte) };
+  const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint), aliqcte:pF(l.aliqcte), aliqnfce:pF(l.aliqnfce) };
   (E.extras || []).forEach((x, i) => { ini['ex' + i] = mF(x.valores[mes]); if (mostraAliqEx(x)) ini['exaliq' + i] = pF(x.aliqVal[mes]); });
   Object.keys(IDS).forEach(k => { const el = $(IDS[k]); if (el) el.value = ini[k]; });
 
@@ -492,7 +532,7 @@ function renderEmpresa() {
     // o campo tem um número válido (vazio ou X não apagam nada).
     const ehPct = s => { s = String(s == null ? '' : s).replace(/[R$\s%]/g, ''); if (!s) return false; const n = s.indexOf(',') >= 0 ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s); return !isNaN(n); };
     Object.keys(IDS).forEach(k => {
-      if (k === 'aliq' || k === 'aliqs' || k === 'aliqcte' || k.indexOf('exaliq') === 0) {
+      if (k === 'aliq' || k === 'aliqs' || k === 'aliqcte' || k === 'aliqnfce' || k.indexOf('exaliq') === 0) {
         const el = $(IDS[k]);
         if (el && ehPct(el.value)) dados[k] = el.value;
       }
@@ -518,10 +558,10 @@ function renderEmpresa() {
         aviso(r.pulados.length ? 'Salvo (parcial). Células com fórmula não alteradas: ' + r.pulados.join(', ') : 'Salvo. Simples: ' + dinheiro(r.simples));
         google.script.run.withSuccessHandler(e => {
           if (pagina === 'empresa' && E && E.aba === abaS) { E = e; $('tab').innerHTML = tabelaHtml(); }
-        }).getEmpresa(abaS);
+        }).getEmpresa(abaS, regime);
         status();
       }
-      google.script.run.withSuccessHandler(d => { D = d; contadores(); }).getGeral();
+      google.script.run.withSuccessHandler(d => { Draw = d; syncD(); contadores(); }).getGeral();
       if (fila) { fila = false; salvar(); }
     }).withFailureHandler(e => { salvando = false; fila = false; if (pagina === 'empresa') status(); erro(e); }).salvarMes(abaS, mesS, dados);
   };
@@ -532,13 +572,16 @@ function renderEmpresa() {
     // Alíquota do CTE: usa o campo quando ele existe, senão o valor da
     // planilha; sem coluna de CTE, vale a alíquota da saída.
     const aliqCte = $('faliqcte') ? v('faliqcte') / 100 : (aliqCteDec != null ? aliqCteDec : v('faliq') / 100);
+    // Alíquota do NFC-e: usa o campo quando ele existe, senão o valor da
+    // planilha; sem coluna própria, vale a alíquota da saída.
+    const aliqNfce = $('faliqnfce') ? v('faliqnfce') / 100 : (typeof l.aliqnfce === 'number' ? l.aliqnfce : v('faliq') / 100);
     // Extras usam o valor atual do campo × sua alíquota do mês — a do
     // campo quando existe, senão a da planilha; sem os dados novos do
     // backend, vale o extra já somado no carregamento.
     const extrasCalc = (E.extras || []).length
       ? (E.extras || []).reduce((s, x, i) => { const aq = $('fexaliq' + i) ? v('fexaliq' + i) / 100 : (x.aliqVal[mes] || 0); return s + v('fex' + i) * aq; }, 0)
       : extraSimples;
-    const s = (v('fsai') + v('fnfce')) * v('faliq') / 100 + v('fcte') * aliqCte + v('fpres') * v('faliqs') / 100 + extrasCalc;
+    const s = v('fsai') * v('faliq') / 100 + v('fnfce') * aliqNfce + v('fcte') * aliqCte + v('fpres') * v('faliqs') / 100 + extrasCalc;
     simplesAtual = Math.round(s * 100) / 100;
     $('simples').textContent = dinheiro(simplesAtual);
   };
@@ -556,6 +599,134 @@ function renderEmpresa() {
     b.checked = marcado(k);
     b.onchange = () => {
       if (b.checked) t.value = (k === 'pgdas' && simplesAtual === 0) ? 'ZERADO' : 'FEITO'; // Simples zero = ZERADO
+      else if (marcado(k)) t.value = '';
+      status(); auto(!b.checked); // desmarcar salva na hora; marcar salva se estiver completo
+    };
+    t.addEventListener('input', () => { b.checked = marcado(k); });
+  });
+}
+
+/* ---------- Página 2b: Empresa do Presumido ————— */
+const tabelaPresHtml = () => `<table>
+  <tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>NFC-e</th><th>Icms</th><th>Ibs</th><th>Cbs</th><th>IR</th><th>CSLL</th><th>DIME</th><th>SPED</th><th>EFD</th><th>IR/CSLL</th><th>MIT</th></tr>
+  ${E.meses.map((l, i) => {
+    // Mês concluído (os 5 status preenchidos): linha cinza claro,
+    // inclusive a do mês atual — vale X e FEITO.
+    const feito = ['dime', 'sped', 'efd', 'ircsll', 'mit'].every(k => !vazio(l[k]));
+    const cls = [i === mes ? 'atual' : '', feito ? 'feito' : ''].filter(Boolean).join(' ');
+    return `<tr class="${cls}"><td>${MESES[i]}</td><td>${dinheiro(l.ent)}</td><td>${dinheiro(l.sai)}</td><td>${dinheiro(l.nfce)}</td><td>${dinheiro(l.icms)}</td><td>${dinheiro(l.ibs)}</td><td>${dinheiro(l.cbs)}</td><td>${dinheiro(l.ir)}</td><td>${dinheiro(l.csll)}</td><td>${pill(l.dime)}</td><td>${pill(l.sped)}</td><td>${pill(l.efd)}</td><td>${pill(l.ircsll)}</td><td>${pill(l.mit)}</td></tr>`;
+  }).join('')}</table>`;
+
+function renderEmpresaPres() {
+  $('tela').className = '';
+  mudancasFn = null;
+  if (!aba || !E || E.aba !== aba) {
+    $('tela').innerHTML = seletor() + '<div class="vazio">Escolha uma empresa para ver e lançar os valores.</div>';
+    return ligarSeletor();
+  }
+  resetIDS(IDS_PRES);
+  // IR/CSLL só existem nos trimestres (mar, jun, set, dez); nos outros
+  // meses o valor é '---' e o status é X.
+  const trim = [2, 5, 8, 11].indexOf(mes) >= 0;
+  $('tela').innerHTML = seletor() + `
+    <div class="painel" id="tab">${tabelaPresHtml()}</div>
+    <div class="painel"><div class="cab"><span id="st" class="st"></span></div>
+      <div class="form">
+        ${gr('nfe', 'NF-e', cp('pfent', 'Entradas') + cp('pfsai', 'Saídas'))}
+        ${gr('', 'NFC-e', cp('pfnfce', 'Saída'))}
+        ${gr('', 'Impostos', cp('pficms', 'Icms') + cp('pfibs', 'Ibs') + cp('pfcbs', 'Cbs'))}
+        ${gr('', 'IR / CSLL', cp('pfir', 'IR') + cp('pfcsll', 'CSLL'))}
+        ${gr('', 'DIME', ck('dime'))}
+        ${gr('', 'SPED', ck('sped'))}
+        ${gr('', 'EFD', ck('efd'))}
+        ${gr('', 'IR/CSLL', ck('ircsll'))}
+        ${gr('', 'MIT', ck('mit'))}
+      </div></div>
+    <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>
+    <div class="linha" style="justify-content:flex-end"><button class="btn perigo" id="excluir">Excluir empresa</button></div>`;
+  ligarSeletor();
+  ligarObs();
+  ligarCidade();
+
+  // Excluir empresa: apaga a linha na GERAL, as linhas nas tabelas e as auxiliares.
+  $('excluir').onclick = () => {
+    if (!E || E.aba !== aba) return;
+    if (!confirm('Excluir a empresa ' + E.cod + ' – ' + E.nome + '?\nIsso apaga os lançamentos, as observações e a prioridade. Não dá pra desfazer.')) return;
+    const abaEx = aba;
+    google.script.run.withSuccessHandler(() => {
+      if (D) D.empresas = D.empresas.filter(e => e.aba !== abaEx);
+      mudancasFn = null; E = null; aba = '';
+      ir('geral'); carregar(); aviso('Empresa excluída');
+    }).withFailureHandler(erro).excluirEmpresa(abaEx);
+  };
+
+  const l = E.meses[mes];
+  const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(l.nfce), icms:mF(l.icms), ibs:mF(l.ibs), cbs:mF(l.cbs),
+    ir: trim ? (l.ir === '---' ? '' : mF(l.ir)) : '---',
+    csll: trim ? (l.csll === '---' ? '' : mF(l.csll)) : '---',
+    dime:mF(l.dime), sped:mF(l.sped), efd:mF(l.efd), ircsll:mF(l.ircsll), mit:mF(l.mit) };
+  Object.keys(IDS).forEach(k => { const el = $(IDS[k]); if (el) el.value = ini[k]; });
+  if (!trim) { ['pfir', 'pfcsll'].forEach(id => { const el = $(id); if (el) { el.disabled = true; el.title = 'IR/CSLL só nos trimestres (mar, jun, set, dez)'; } }); }
+
+  const mudancas = () => { const d = {}; Object.keys(IDS).forEach(k => { const el = $(IDS[k]); if (!el) return; const v = el.value; if (v !== ini[k]) d[k] = v; }); return d; };
+  mudancasFn = () => Object.keys(mudancas()).length > 0;
+  const norm = k => $('f' + k).value.trim().toUpperCase();
+  // Concluído = os 5 status preenchidos (FEITO ou X — a 127 é só X).
+  const completo = () => ['dime', 'sped', 'efd', 'ircsll', 'mit'].every(k => norm(k) !== '');
+
+  let salvando = false, fila = false, formulaBloq = [];
+  const status = () => {
+    const n = Object.keys(mudancas()).length;
+    if (salvando) { $('st').textContent = 'Salvando…'; $('st').className = 'st'; $('st').style.display = ''; return; }
+    if (formulaBloq.length) {
+      $('st').textContent = 'Não salvo: ' + formulaBloq.map(k => ROTULO_CAMPO[k] || k).join(', ') + ' tem fórmula na planilha — altere direto na planilha';
+      $('st').className = 'st alerta';
+      $('st').style.display = '';
+      return;
+    }
+    $('st').textContent = n ? (completo() ? 'Alterado: salva ao sair do campo' : 'Não salvo: preencha os 5 status') : 'Salvo';
+    $('st').className = 'st' + (n ? ' alerta' : '');
+    $('st').style.display = $('st').textContent === 'Salvo' ? 'none' : '';
+  };
+  const salvar = () => {
+    if (salvando) { fila = true; return; }
+    const dados = mudancas();
+    if (!Object.keys(dados).length) return;
+    const abaS = aba, mesS = mes;
+    salvando = true; status();
+    google.script.run.withSuccessHandler(r => {
+      salvando = false;
+      const puladosCampos = (r && r.puladosCampos) || [];
+      formulaBloq = puladosCampos;
+      Object.keys(dados).forEach(k => { if (puladosCampos.indexOf(k) < 0) ini[k] = dados[k]; });
+      formulaBloq.forEach(k => { const el = $(IDS[k]); if (el) el.value = ini[k]; });
+      if (pagina === 'empresa' && E && E.aba === abaS && mes === mesS) {
+        aviso(r.pulados.length ? 'Salvo (parcial). Células com fórmula não alteradas: ' + r.pulados.join(', ') : 'Salvo');
+        google.script.run.withSuccessHandler(e => {
+          if (pagina === 'empresa' && E && E.aba === abaS) { E = e; $('tab').innerHTML = tabelaPresHtml(); }
+        }).getEmpresa(abaS, regime);
+        status();
+      }
+      google.script.run.withSuccessHandler(d => { Draw = d; syncD(); contadores(); }).getGeral();
+      if (fila) { fila = false; salvar(); }
+    }).withFailureHandler(e => { salvando = false; fila = false; if (pagina === 'empresa') status(); erro(e); }).salvarMesPresumido(abaS, mesS, dados);
+  };
+  const auto = forcar => { status(); if (!Object.keys(mudancas()).length) return; if (forcar || completo()) salvar(); };
+
+  Object.keys(IDS).forEach(k => {
+    const el = $(IDS[k]);
+    if (!el) return;
+    el.addEventListener('input', () => { status(); });
+    el.addEventListener('change', () => auto(false));
+  });
+  status();
+
+  const marcado = k => norm(k) === 'FEITO';
+  ['dime', 'sped', 'efd', 'ircsll', 'mit'].forEach(k => {
+    const t = $('f' + k), b = $('c' + k);
+    b.checked = marcado(k);
+    b.onchange = () => {
+      if (b.checked) t.value = 'FEITO';
       else if (marcado(k)) t.value = '';
       status(); auto(!b.checked); // desmarcar salva na hora; marcar salva se estiver completo
     };

@@ -1,13 +1,42 @@
-// ===== Planilha Simples / Presumido: servidor (Apps Script) =====
-const IGNORAR = ['Geral', 'Controle', 'NFCe', 'Obs', 'MODELO', 'Prioridade'];
-const IGN_UP = IGNORAR.map(s => s.toUpperCase());
+// ===== Planilha Simples / Presumido 2027: servidor (Apps Script) =====
+// Banco de dados: planilha FISCAL 2027 — uma linha por empresa por mês
+// nas abas SIMPLES e PRESUMIDO; o cadastro vive na aba GERAL.
+// (2026 usava uma aba por empresa; aqui não há mais aba por empresa.)
+const ID_PLANILHA = '1-gw1W1BNCXcRVx0UASdWYDvfXv5kE1uvxKKtB4ljE_M';
 const MESES = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO',
   'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
-const LINHA_JAN = 5;   // janeiro está na linha 5 de cada aba de empresa
-const MAX_COLS = 30;   // lê até a coluna AD
-const TIPOS = { ent: 'num', sai: 'num', aliq: 'pct', cte: 'num', tom: 'num', pres: 'num',
-  aliqs: 'pct', reinf: 'mix', pgdas: 'txt', sint: 'txt', nfce: 'num', aliqcte: 'pct' };
-for (let i = 0; i < 10; i++) TIPOS['exaliq' + i] = 'pct'; // alíquota de cada extra
+const MESES_LIT = '{"JANEIRO";"FEVEREIRO";"MARÇO";"ABRIL";"MAIO";"JUNHO";"JULHO";"AGOSTO";"SETEMBRO";"OUTUBRO";"NOVEMBRO";"DEZEMBRO"}';
+// Mapa fixo SIMPLES (1-based): ano, mês, Código, Nome, CNPJ, entrada,
+// saída SEM SUB, alíquota, saída COM SUB, alíquota, NFC-e, alíquota, CTE,
+// alíquota, tomados, prestados, alíquota NFS-e, Simples, Reinf, Pgdas, Sintegra.
+const S = { ano: 1, mes: 2, cod: 3, nome: 4, cnpj: 5, ent: 6, sai: 7, aliq: 8,
+  sai2: 9, aliqSai2: 10, nfce: 11, aliqNfce: 12, cte: 13, aliqCte: 14,
+  tom: 15, pres: 16, aliqS: 17, simples: 18, reinf: 19, pgdas: 20, sint: 21 };
+// Mapa fixo PRESUMIDO (1-based): Ano, Mês, Código, Nome, CNPJ, entrada,
+// saída, Nfce, Icms, Ibs, Cbs, IR, CSLL, DIME, SPED, EFD, IR/CSLL, MIT.
+const P = { ano: 1, mes: 2, cod: 3, nome: 4, cnpj: 5, ent: 6, sai: 7, nfce: 8,
+  icms: 9, ibs: 10, cbs: 11, ir: 12, csll: 13, dime: 14, sped: 15, efd: 16,
+  ircsll: 17, mit: 18 };
+const TIPOS = { ent: 'num', sai: 'num', aliq: 'pct', sai2: 'num', aliqSai2: 'pct',
+  nfce: 'num', aliqnfce: 'pct', cte: 'num', aliqcte: 'pct', tom: 'num',
+  pres: 'num', aliqs: 'pct', reinf: 'mix', pgdas: 'txt', sint: 'txt',
+  ex0: 'num', exaliq0: 'pct' };
+// Coluna de cada campo do Simples na aba SIMPLES (ex0/exaliq0 = COM SUB).
+const COLS = { ent: S.ent, sai: S.sai, aliq: S.aliq, sai2: S.sai2, aliqSai2: S.aliqSai2,
+  nfce: S.nfce, aliqnfce: S.aliqNfce, cte: S.cte, aliqcte: S.aliqCte,
+  tom: S.tom, pres: S.pres, aliqs: S.aliqS, reinf: S.reinf, pgdas: S.pgdas,
+  sint: S.sint, ex0: S.sai2, exaliq0: S.aliqSai2 };
+const TIPOS_P = { ent: 'num', sai: 'num', nfce: 'num', icms: 'num', ibs: 'num',
+  cbs: 'num', ir: 'mix', csll: 'mix', dime: 'txt', sped: 'txt', efd: 'txt',
+  ircsll: 'txt', mit: 'txt' };
+const COLS_P = { ent: P.ent, sai: P.sai, nfce: P.nfce, icms: P.icms, ibs: P.ibs,
+  cbs: P.cbs, ir: P.ir, csll: P.csll, dime: P.dime, sped: P.sped, efd: P.efd,
+  ircsll: P.ircsll, mit: P.mit };
+// IR/CSLL só nos trimestres (meses 0-based: março, junho, setembro, dezembro).
+const TRIMESTRE = [2, 5, 8, 11];
+// 127 IGREJA: dados sempre em branco, 5 status com X o ano todo —
+// nunca recebe os marcadores '---' do IR/CSLL.
+const IGREJA = '127';
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
@@ -15,129 +44,19 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-function planilha_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+function planilha_() { return SpreadsheetApp.openById(ID_PLANILHA); }
 
-function norm_(s) {
-  return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Ano de trabalho: B1 da GERAL (com dropdown 2027–2030); se inválido,
+// vale o ano corrente.
+function anoTrabalho_() {
+  const g = planilha_().getSheetByName('GERAL');
+  const a = Number(g.getRange(1, 2).getValue());
+  return a >= 2000 && a <= 2100 ? a : new Date().getFullYear();
 }
 
-// Descobre as colunas de cada aba pelos cabeçalhos (linhas 3 e 4).
-// Assim funciona mesmo quando a empresa tem colunas em outra posição.
-// Abas adaptadas (auditoria 2026-12-04, planilha SIMPLES 2026):
-// - COM SUB / SEM SUB dividem a saída NF-e em dois componentes (145, 182, 178, 192);
-// - SEM (139) e MAQ. (101) são valores NF-e que entram na base do Simples;
-// - COM RET. / SEM RET. (82) e COM (139) são prestador NFS-e;
-// - RECIBOS (74, 76) é o CTE, com alíquota própria.
-// Cada componente de valor tem sua alíquota: a coluna ALIQUOTA seguinte a
-// ele; sem alíquota própria, vale a alíquota do último componente do grupo
-// (é o caso do layout padrão, em que uma só alíquota F vale para
-// SAIDA + NFCE + CTE). Colunas não reconhecidas na área de valores entram
-// como componentes extras em vez de serem ignoradas em silêncio.
-function mapa_(v) {
-  const m = { aliqNf: [], nfExtras: [] };
-  const cab = c => norm_(v[3][c] || v[2][c]); // linha 4, senão linha 3
-  const cab4 = c => norm_(v[3][c]);           // só linha 4
-  const ncols = v[2].length;
-  // Pass 1: classificar as colunas. kind: ent, sai, nfce, cte, tom, pres,
-  // extra (valor NF-e sem nome conhecido), simples, reinf, pgdas, sint.
-  // `sub` marca COM SUB / SEM SUB (a alíquota pode vir logo depois, mesmo
-  // com o cabeçalho NFCE — é o caso da 192).
-  const valores = [];
-  const aliqs = [];
-  for (let c = 1; c < ncols; c++) {
-    const t = cab(c);
-    if (!t) continue;
-    const col = c + 1;
-    if (t.indexOf('SIMPLES') === 0) { m.simples = col; valores.push({ col, kind: 'simples' }); }
-    else if (t.indexOf('REINF') === 0) { m.reinf = col; valores.push({ col, kind: 'reinf' }); }
-    else if (t.indexOf('PGDAS') === 0) { m.pgdas = col; valores.push({ col, kind: 'pgdas' }); }
-    else if (t.indexOf('SINTEGRA') === 0) { m.sint = col; valores.push({ col, kind: 'sint' }); }
-    else if (t.indexOf('ENT') === 0) { m.ent = col; valores.push({ col, kind: 'ent' }); }
-    else if (t.indexOf('SAIDA') === 0 || t.indexOf('COMSUB') === 0 || t.indexOf('SEMSUB') === 0) {
-      valores.push({ col, kind: 'sai', sub: t.indexOf('COMSUB') === 0 || t.indexOf('SEMSUB') === 0 });
-    }
-    else if (t === 'NFCE') { valores.push({ col, kind: 'nfce' }); }
-    else if (t.indexOf('RECIB') >= 0 || t.indexOf('CTE') >= 0) { valores.push({ col, kind: 'cte' }); }
-    else if (t.indexOf('TOM') === 0) { m.tom = col; valores.push({ col, kind: 'tom' }); }
-    else if (t.indexOf('PRES') === 0 || t === 'COM' || t === 'COMRET' || t === 'SEMRET') { valores.push({ col, kind: 'pres' }); }
-    else if (t.indexOf('ALIQ') === 0) { aliqs.push(col); }
-    else if (cab4(c)) { valores.push({ col, kind: 'extra' }); }
-    // (cabeçalho só na linha 3, fora da área de valores, é ignorado)
-  }
-  // A coluna logo depois de um componente COM SUB / SEM SUB é a alíquota
-  // dele, mesmo que o cabeçalho diga NFCE (192 – NSR MECANICA).
-  for (let i = valores.length - 1; i >= 0; i--) {
-    const vc = valores[i];
-    if (vc.kind === 'sai' && vc.sub) {
-      const prox = valores.find(x => x.col === vc.col + 1);
-      if (prox && prox.kind === 'nfce') {
-        valores.splice(valores.indexOf(prox), 1);
-        aliqs.push(prox.col);
-      }
-    }
-  }
-  // Pass 2: campos principais. Pres principal = o que está depois de TOM.
-  const deKind = k => valores.filter(x => x.kind === k);
-  const sais = deKind('sai');
-  if (sais[0]) m.sai = sais[0].col;
-  if (sais[1]) m.sai2 = sais[1].col;
-  const nfces = deKind('nfce');
-  if (nfces[0]) m.nfce = nfces[0].col;
-  const ctes = deKind('cte');
-  if (ctes[0]) m.cte = ctes[0].col;
-  const press = deKind('pres');
-  if (press.length) {
-    const aposTom = m.tom ? press.filter(x => x.col > m.tom) : [];
-    const principal = aposTom[0] || press[0];
-    m.pres = principal.col;
-    const outro = press.find(x => x !== principal);
-    if (outro) m.pres2 = outro.col;
-  }
-  // Pass 3: cada alíquota pertence ao componente de valor mais próximo
-  // à esquerda. Alíquota sem componente de valor é ignorada.
-  const pares = {}; // col do componente -> col da alíquota
-  aliqs.sort((a, b) => a - b).forEach(a => {
-    let alvo = null;
-    for (let i = valores.length - 1; i >= 0; i--) {
-      if (valores[i].col < a) { alvo = valores[i]; break; }
-    }
-    if (!alvo) return;
-    if (['ent', 'tom', 'simples', 'reinf', 'pgdas', 'sint'].indexOf(alvo.kind) >= 0) return;
-    if (!(alvo.col in pares)) pares[alvo.col] = a;
-  });
-  // Pass 4: alíquota de cada componente (a própria, ou a do último
-  // componente do grupo com alíquota — o "padrão" do grupo).
-  const ehNf = k => k === 'sai' || k === 'nfce' || k === 'cte' || k === 'extra';
-  const padrao = kinds => {
-    let p = 0;
-    valores.filter(x => kinds.indexOf(x.kind) >= 0).forEach(x => { if (pares[x.col]) p = pares[x.col]; });
-    return p;
-  };
-  const padraoNf = padrao(['sai', 'nfce', 'cte', 'extra']);
-  const padraoNfs = padrao(['pres']);
-  const aliqDe = x => (x && (pares[x.col] || (ehNf(x.kind) ? padraoNf : padraoNfs))) || 0;
-  const porCol = col => valores.find(x => x.col === col);
-  if (m.sai) m.aliqSai = aliqDe(porCol(m.sai)) || undefined;
-  if (m.sai2) m.aliqSai2 = aliqDe(porCol(m.sai2)) || undefined;
-  if (m.cte) m.aliqCte = aliqDe(porCol(m.cte)) || undefined;
-  if (m.nfce) m.aliqNfce = aliqDe(porCol(m.nfce)) || undefined;
-  if (m.pres) { m.aliqS = aliqDe(porCol(m.pres)) || undefined; }
-  if (m.pres2) m.aliqPres2 = aliqDe(porCol(m.pres2)) || undefined;
-  m.aliqNf = [];
-  valores.filter(x => ehNf(x.kind)).forEach(x => {
-    if (pares[x.col] && m.aliqNf.indexOf(pares[x.col]) < 0) m.aliqNf.push(pares[x.col]);
-  });
-  m.aliqNf.sort((a, b) => a - b);
-  m.nfExtras = deKind('extra').map(x => ({ col: x.col, aliq: aliqDe(x) || 0 }));
-  return m;
-}
+function disp_(x) { return x == null ? '' : String(x).trim(); }
 
-function lerMapa_(sh) {
-  const nc = Math.min(MAX_COLS, sh.getMaxColumns());
-  return mapa_(sh.getRange(1, 1, 4, nc).getValues());
-}
-
+// ---- Abas auxiliares (Obs e Prioridade vivem na FISCAL 2027) ——
 // Procura a linha de uma empresa (pelo código) numa aba auxiliar
 function linhaPorCod_(sh, cod, criar) {
   const v = sh.getDataRange().getValues();
@@ -145,16 +64,6 @@ function linhaPorCod_(sh, cod, criar) {
   if (!criar) return -1;
   sh.appendRow([cod]);
   return sh.getLastRow();
-}
-
-// ---- Aba "NFCe": saída NFC-e por empresa/mês (coluna N = "Sem NFC-e") ——
-function nfce_(criar) {
-  let sh = planilha_().getSheetByName('NFCe');
-  if (!sh && criar) {
-    sh = planilha_().insertSheet('NFCe');
-    sh.appendRow(['Código'].concat(MESES.map(m => m.slice(0, 3))).concat(['Sem NFC-e']));
-  }
-  return sh;
 }
 
 // ---- Aba "Obs": observações editadas pelo site ——
@@ -212,75 +121,29 @@ function converter_(tipo, txt) {
   return tipo === 'pct' ? Math.round(n * 1e8) / 1e10 : n; // % com até 8 casas
 }
 
-// ---- Tela Geral ——
-function getGeral() {
-  const cache = CacheService.getScriptCache();
-  const guardado = cache.get('empresas3');
-  let emp = guardado ? JSON.parse(guardado) : null;
-  if (!emp) {
-    emp = [];
-    const prios = new Set();
-    const ps = prio_(false);
-    if (ps) ps.getDataRange().getValues().forEach((r, i) => { if (i > 0 && r[1] === true) prios.add(String(r[0])); });
-    planilha_().getSheets().forEach(sh => {
-      const aba = sh.getName();
-      if (IGN_UP.indexOf(aba.toUpperCase()) >= 0) return;
-      if (sh.getMaxRows() < 18) return;
-      const nc = Math.min(MAX_COLS, sh.getMaxColumns());
-      const v = sh.getRange(1, 1, 18, nc).getDisplayValues();
-      const cod = String(v[2][0]).trim();
-      if (!/^\d+$/.test(cod) || String(v[4][0]).trim().toUpperCase() !== 'JANEIRO') return;
-      const m = mapa_(v);
-      const pega = (i, c) => c ? v[4 + i][c - 1] : '';
-      emp.push({
-        aba: aba, cod: cod, nome: v[0][0] || aba, cnpj: v[16][0],
-        prio: prios.has(cod),
-        pgdas: MESES.map((_, i) => pega(i, m.pgdas)),
-        sint: MESES.map((_, i) => pega(i, m.sint))
-      });
+// ---- Cadastro (aba GERAL) ——
+// Simples em 3 blocos lado a lado (A–F, G–L, M–R), linhas 3–31;
+// Presumido em A–I, linhas 35–51.
+function cadastro_() {
+  const v = planilha_().getSheetByName('GERAL').getDataRange().getValues();
+  const simples = [];
+  for (let r = 2; r <= 30; r++) {
+    [0, 6, 12].forEach(c0 => {
+      const cod = disp_(v[r] && v[r][c0]);
+      if (/^\d+$/.test(cod)) simples.push({ cod: cod, nome: disp_(v[r][c0 + 1]), cnpj: disp_(v[r][c0 + 2]), linha: r + 1, colCod: c0 + 1 });
     });
-    emp.sort((a, b) => Number(a.cod) - Number(b.cod));
-    cache.put('empresas3', JSON.stringify(emp), 300);
   }
-  return { empresas: emp };
+  const presumido = [];
+  for (let r = 34; r <= 63; r++) {
+    const cod = disp_(v[r] && v[r][0]);
+    if (/^\d+$/.test(cod)) presumido.push({ cod: cod, nome: disp_(v[r][1]), cnpj: disp_(v[r][2]), linha: r + 1, colCod: 1 });
+  }
+  return { simples: simples, presumido: presumido };
 }
 
-// ---- Tela da empresa ——
-// B2: aba inexistente (renomeada/excluída) — erro claro em vez de TypeError.
-function getEmpresa(aba) {
-  const sh = planilha_().getSheetByName(aba);
-  if (!sh) throw new Error('Aba não encontrada: ' + aba);
-  const nc = Math.min(MAX_COLS, sh.getMaxColumns());
-  const v = sh.getRange(1, 1, Math.min(27, sh.getMaxRows()), nc).getValues();
-  const m = mapa_(v);
-  const cod = String(v[2][0]).trim();
-
-  const obs = [];
-  for (let r = 19; r < v.length; r++) {
-    const t = v[r].slice(0, 13).filter(x => x !== '').join('   ');
-    if (t) obs.push(t);
-  }
-
-  let nfce = Array(12).fill('');
-  let semNfce = false;
-  let auxNfce = false;
-  const sn = nfce_(false);
-  if (sn) {
-    const r = linhaPorCod_(sn, cod, false);
-    if (r > 0) {
-      auxNfce = true;
-      semNfce = sn.getMaxColumns() >= 14 && sn.getRange(r, 14).getValue() === true;
-      if (!m.nfce) nfce = sn.getRange(r, 2, 1, 12).getValues()[0];
-    }
-  }
-  if (m.nfce) {
-    // NFC-e na própria aba (coluna D no layout padrão): é a fonte que a
-    // fórmula do Simples da planilha usa. A aba auxiliar só vale quando
-    // a aba não tem coluna de NFC-e (compatibilidade com o modelo antigo).
-    nfce = MESES.map((_, i) => { const val = v[4 + i][m.nfce - 1]; return val == null ? '' : val; });
-  }
-  let obsEditada = null; // se já foi editada pelo site, vale este texto
-  let cidade = '';
+// Observações e cidade da empresa (aba Obs, colunas B e C).
+function obsEmpresa_(cod) {
+  let obsEditada = null, cidade = '';
   const so = obs_(false);
   if (so) {
     const r = linhaPorCod_(so, cod, false);
@@ -289,169 +152,277 @@ function getEmpresa(aba) {
       cidade = String(so.getRange(r, 3).getValue() || '').trim();
     }
   }
-  if (!cidade) { // compatibilidade: cidade ainda na linha "CIDADE: ..." das observações
-    const t = obsEditada != null ? obsEditada : obs.join('\n');
-    const m = t.match(/CIDADE:\s*([^\n\r]+)/i);
-    if (m) cidade = m[1].trim();
-  }
+  return { obsEditada: obsEditada, cidade: cidade };
+}
 
-  const pega = (r, c) => c ? r[c - 1] : '';
-  const numVal = x => typeof x === 'number' ? x : 0;
-  const termo = (r, col, aliqCol) => col ? numVal(r[col - 1]) * (aliqCol ? numVal(r[aliqCol - 1]) : 0) : 0;
-  const aliqDe = r => {
-    if (m.aliqSai && typeof r[m.aliqSai - 1] === 'number') return r[m.aliqSai - 1];
-    for (const c of m.aliqNf) if (typeof r[c - 1] === 'number') return r[c - 1];
-    const t = m.aliqNf.map(c => r[c - 1]).filter(x => x !== '');
-    return t.length ? t[0] : '';
-  };
+// Valores de uma coluna da tabela, um por mês (ano e código dados).
+function colMeses_(vals, ano, cod, col) {
+  const out = Array(12).fill('');
+  if (!vals) return out;
+  for (let i = 1; i < vals.length; i++) {
+    if (String(vals[i][2]) !== String(cod)) continue;
+    if (Number(vals[i][0]) !== ano) continue;
+    const m = Number(vals[i][1]) - 1;
+    if (m >= 0 && m < 12) out[m] = vals[i][col - 1] == null ? '' : vals[i][col - 1];
+  }
+  return out;
+}
+
+// ---- Tela Geral ——
+function getGeral() {
+  const cache = CacheService.getScriptCache();
+  const guardado = cache.get('empresas3');
+  let out = guardado ? JSON.parse(guardado) : null;
+  if (!out) {
+    const ano = anoTrabalho_();
+    const cad = cadastro_();
+    const prios = new Set();
+    const ps = prio_(false);
+    if (ps) ps.getDataRange().getValues().forEach((r, i) => { if (i > 0 && r[1] === true) prios.add(String(r[0])); });
+    const ss = planilha_().getSheetByName('SIMPLES');
+    const sVals = ss ? ss.getDataRange().getValues() : null;
+    const pp = planilha_().getSheetByName('PRESUMIDO');
+    const pVals = pp ? pp.getDataRange().getValues() : null;
+    const simples = cad.simples.map(e => ({
+      aba: e.cod, cod: e.cod, nome: e.nome, cnpj: e.cnpj, prio: prios.has(e.cod),
+      pgdas: colMeses_(sVals, ano, e.cod, S.pgdas).map(disp_),
+      sint: colMeses_(sVals, ano, e.cod, S.sint).map(disp_)
+    }));
+    simples.sort((a, b) => Number(a.cod) - Number(b.cod));
+    const presumido = cad.presumido.map(e => {
+      const dime = colMeses_(pVals, ano, e.cod, P.dime).map(disp_);
+      const sped = colMeses_(pVals, ano, e.cod, P.sped).map(disp_);
+      const efd = colMeses_(pVals, ano, e.cod, P.efd).map(disp_);
+      const ircsll = colMeses_(pVals, ano, e.cod, P.ircsll).map(disp_);
+      const mit = colMeses_(pVals, ano, e.cod, P.mit).map(disp_);
+      const nst = MESES.map((_, i) => [dime[i], sped[i], efd[i], ircsll[i], mit[i]].filter(x => x !== '').length);
+      const status = nst.map(n => n === 5 ? 'FEITO' : '');
+      return { aba: e.cod, cod: e.cod, nome: e.nome, cnpj: e.cnpj, prio: prios.has(e.cod),
+        dime: dime, sped: sped, efd: efd, ircsll: ircsll, mit: mit, status: status, nst: nst };
+    });
+    presumido.sort((a, b) => Number(a.cod) - Number(b.cod));
+    out = { ano: ano, simples: simples, presumido: presumido };
+    cache.put('empresas3', JSON.stringify(out), 300);
+  }
+  return out;
+}
+
+// ---- Tela da empresa ——
+function getEmpresa(cod, regime) {
+  cod = String(cod || '').trim();
+  if (!/^\d+$/.test(cod)) throw new Error('Código inválido');
+  const cad = cadastro_();
+  let e = null, reg = regime;
+  if (reg === 'presumido') e = cad.presumido.find(x => x.cod === cod);
+  else if (reg === 'simples') e = cad.simples.find(x => x.cod === cod);
+  else {
+    e = cad.simples.find(x => x.cod === cod);
+    if (e) reg = 'simples';
+    else { e = cad.presumido.find(x => x.cod === cod); reg = 'presumido'; }
+  }
+  if (!e) throw new Error('Empresa não encontrada: ' + cod);
+  const ano = anoTrabalho_();
+  const obs = obsEmpresa_(cod);
+  return reg === 'presumido' ? getEmpresaPres_(e, ano, obs) : getEmpresaSimples_(e, ano, obs);
+}
+
+function getEmpresaSimples_(e, ano, obs) {
+  const ss = planilha_().getSheetByName('SIMPLES');
+  const vals = ss ? ss.getDataRange().getValues() : null;
+  const col = c => colMeses_(vals, ano, e.cod, c);
+  const ent = col(S.ent), sai = col(S.sai), aliq = col(S.aliq), sai2 = col(S.sai2),
+    aliqSai2 = col(S.aliqSai2), nfce = col(S.nfce), aliqNfce = col(S.aliqNfce),
+    cte = col(S.cte), aliqCte = col(S.aliqCte), tom = col(S.tom), pres = col(S.pres),
+    aliqS = col(S.aliqS), simples = col(S.simples), reinf = col(S.reinf),
+    pgdas = col(S.pgdas), sint = col(S.sint);
+  const temValor = arr => arr.some(x => disp_(x) !== '' && disp_(x).toUpperCase() !== 'X');
+  const temSai2 = temValor(sai2);
+  const temNfce = temValor(nfce);
   // Coluna com "X" nos 12 meses: não se aplica a esta empresa — o campo
-  // fica desativado no formulário (ex.: 101 – UP CELL tem CTE, Tomador,
-  // Prestador, Alíquota NFS-e e REINF só com X, enquanto o NFC-e dela
-  // nem existe como coluna).
-  const todosX = c => { if (!c) return false; for (let i = 0; i < 12; i++) { if (String(v[4 + i][c - 1]).trim().toUpperCase() !== 'X') return false; } return true; };
-  const ativo = c => !!c && !sh.isColumnHiddenByUser(c) && !todosX(c);
-  const ativos = { ent: ativo(m.ent), sai: ativo(m.sai), cte: ativo(m.cte), tom: ativo(m.tom), pres: ativo(m.pres),
-    // REINF é sempre preenchível em todas as empresas, mesmo com X o ano
-    // todo — o X é só o valor padrão, não um bloqueio.
-    reinf: !!m.reinf && !sh.isColumnHiddenByUser(m.reinf), pgdas: ativo(m.pgdas),
-    // Sintegra é sempre preenchível, como o REINF — o X é só o valor padrão,
-    // não um bloqueio (214 – PEGASO: X em 9 meses e FEITO em out/nov).
-    sint: !!m.sint && !sh.isColumnHiddenByUser(m.sint),
-    aliq: m.aliqNf.some(ativo), aliqs: ativo(m.aliqS),
-    nfce: !semNfce && (m.nfce ? !sh.isColumnHiddenByUser(m.nfce) : auxNfce) };
-  m.nfExtras.forEach((e, i) => ativos['ex' + i] = ativo(e.col));
-  // Alíquota de cada extra desativa junto com o componente; a alíquota
-  // do CTE desativa junto com o CTE. Ordem dos extras: NF-e, 2ª saída, 2º prestador.
-  m.nfExtras.forEach((e, i) => ativos['exaliq' + i] = ativo(e.col));
-  if (m.sai2) ativos['exaliq' + m.nfExtras.length] = ativo(m.sai2);
-  if (m.pres2) ativos['exaliq' + (m.nfExtras.length + (m.sai2 ? 1 : 0))] = ativo(m.pres2);
-  ativos['aliqcte'] = ativo(m.cte);
+  // fica desativado no formulário (ex.: 101 – UP CELL tem CTE, Tomador
+  // e Prestador só com X).
+  const todosX = arr => arr.length === 12 && arr.every(x => disp_(x).toUpperCase() === 'X');
+  const ativo = arr => !todosX(arr);
+  const n = x => typeof x === 'number' ? x : 0;
+  const meses = MESES.map((_, i) => ({
+    ent: ent[i], sai: sai[i], aliq: aliq[i], cte: cte[i], tom: tom[i],
+    pres: pres[i], aliqs: aliqS[i], simples: simples[i], reinf: reinf[i],
+    pgdas: pgdas[i], sint: sint[i], sai2: sai2[i], pres2: '',
+    aliqcte: aliqCte[i], aliqnfce: aliqNfce[i],
+    // extra: 2ª saída (COM SUB) — já somado aqui para o cálculo do
+    // Simples no frontend não ficar abaixo do real.
+    extra: Math.round(n(sai2[i]) * n(aliqSai2[i]) * 100) / 100
+  }));
+  const ativos = { ent: ativo(ent), sai: ativo(sai), cte: ativo(cte), tom: ativo(tom),
+    pres: ativo(pres),
+    // REINF e Sintegra são sempre preenchíveis em todas as empresas,
+    // mesmo com X o ano todo — o X é só o valor padrão, não um bloqueio.
+    reinf: true, pgdas: true, sint: true,
+    aliq: ativo(aliq) || ativo(aliqSai2) || ativo(aliqNfce) || ativo(aliqCte),
+    aliqs: ativo(aliqS), nfce: temNfce };
+  if (temSai2) { ativos.ex0 = ativo(sai2); ativos.exaliq0 = ativo(sai2); }
+  ativos.aliqcte = ativo(cte);
+  ativos.aliqnfce = ativo(nfce);
+  const extras = temSai2 ? [{ rotulo: 'NFe saída COM SUB', col: S.sai2, grupo: 'nf',
+    chave: 'sai2', valores: sai2, aliqVal: aliqSai2 }] : [];
   return {
-    aba: aba, nome: v[0][0] || aba, cod: cod, cnpj: String(v[16][0]), cidade: cidade,
-    // Rótulo real da saída principal (na 192 é COM SUB, na 182 é SEM SUB);
-    // com duas saídas, a tabela e o formulário usam ele em vez de "Saídas".
-    rotSai: m.sai ? String(v[3][m.sai - 1] || v[2][m.sai - 1] || '') : '',
-    meses: MESES.map((_, i) => {
-      const r = v[4 + i];
-      // extra: componentes que o formulário não edita (2ª saída, 2º
-      // prestador, valores NF-e extras como SEM/MAQ.) — já somados aqui
-      // para o cálculo do Simples no frontend não ficar abaixo do real.
-      const extra = Math.round((termo(r, m.sai2, m.aliqSai2)
-        + m.nfExtras.reduce((s, e) => s + termo(r, e.col, e.aliq), 0)
-        + termo(r, m.pres2, m.aliqPres2)) * 100) / 100;
-      return { ent: pega(r, m.ent), sai: pega(r, m.sai), aliq: aliqDe(r), cte: pega(r, m.cte),
-        tom: pega(r, m.tom), pres: pega(r, m.pres), aliqs: pega(r, m.aliqS), simples: pega(r, m.simples),
-        reinf: pega(r, m.reinf), pgdas: pega(r, m.pgdas), sint: pega(r, m.sint),
-        sai2: pega(r, m.sai2), pres2: pega(r, m.pres2), aliqcte: pega(r, m.aliqCte), extra: extra };
-    }),
-    ativos: ativos,
-    nfce: nfce,
-    // Componentes que a tabela e o formulário mostravam só somados no
-    // Simples: extras NF-e (ex.: MAQ. na 101), 2ª saída (ex.: COM SUB
-    // na 182) e 2º prestador (ex.: COM RET. na 82). Cada um vira uma
-    // coluna na tabela e um campo no formulário, com sua alíquota.
-    // Ordem fixa: extras NF-e, 2ª saída, 2º prestador — o salvarMes usa
-    // a mesma ordem para gravar cada campo na coluna certa.
-    extras: (() => {
-      const rot = c => String(v[3][c - 1] || v[2][c - 1] || 'Extra');
-      const val = (c, aliq) => ({ valores: MESES.map((_, i) => pega(v[4 + i], c)), aliqVal: MESES.map((_, i) => { const x = aliq ? v[4 + i][aliq - 1] : 0; return typeof x === 'number' ? x : 0; }) });
-      const lista = m.nfExtras.map(e => Object.assign({ rotulo: rot(e.col), col: e.col, grupo: 'nf', chave: 'extra' }, val(e.col, e.aliq)));
-      if (m.sai2) lista.push(Object.assign({ rotulo: rot(m.sai2), col: m.sai2, grupo: 'nf', chave: 'sai2' }, val(m.sai2, m.aliqSai2)));
-      if (m.pres2) lista.push(Object.assign({ rotulo: rot(m.pres2), col: m.pres2, grupo: 'nfs', chave: 'pres2' }, val(m.pres2, m.aliqPres2)));
-      return lista;
-    })(),
-    obs: obs,
-    obsEditada: obsEditada
+    aba: e.cod, regime: 'simples', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
+    cidade: obs.cidade,
+    // Com COM SUB, a principal leva o rótulo real em vez de "Saídas".
+    rotSai: temSai2 ? 'NFe saída SEM SUB' : '',
+    meses: meses, ativos: ativos, nfce: nfce, extras: extras,
+    obs: [], obsEditada: obs.obsEditada
   };
 }
 
+function getEmpresaPres_(e, ano, obs) {
+  const pp = planilha_().getSheetByName('PRESUMIDO');
+  const vals = pp ? pp.getDataRange().getValues() : null;
+  const col = c => colMeses_(vals, ano, e.cod, c);
+  const ent = col(P.ent), sai = col(P.sai), nfce = col(P.nfce), icms = col(P.icms),
+    ibs = col(P.ibs), cbs = col(P.cbs), ir = col(P.ir), csll = col(P.csll),
+    dime = col(P.dime), sped = col(P.sped), efd = col(P.efd),
+    ircsll = col(P.ircsll), mit = col(P.mit);
+  const todosX = arr => arr.length === 12 && arr.every(x => disp_(x).toUpperCase() === 'X');
+  const meses = MESES.map((_, i) => ({
+    ent: ent[i], sai: sai[i], nfce: nfce[i], icms: icms[i], ibs: ibs[i],
+    cbs: cbs[i], ir: ir[i], csll: csll[i], dime: dime[i], sped: sped[i],
+    efd: efd[i], ircsll: ircsll[i], mit: mit[i]
+  }));
+  const nst = MESES.map((_, i) => [dime[i], sped[i], efd[i], ircsll[i], mit[i]]
+    .filter(x => disp_(x) !== '').length);
+  const status = nst.map(n => n === 5 ? 'FEITO' : '');
+  return {
+    aba: e.cod, regime: 'presumido', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
+    cidade: obs.cidade, meses: meses,
+    // Valores com X o ano todo desativam o campo; status sempre ativos.
+    ativos: { ent: !todosX(ent), sai: !todosX(sai), nfce: !todosX(nfce),
+      icms: !todosX(icms), ibs: !todosX(ibs), cbs: !todosX(cbs),
+      ir: !todosX(ir), csll: !todosX(csll),
+      dime: true, sped: true, efd: true, ircsll: true, mit: true },
+    status: status, nst: nst, obs: [], obsEditada: obs.obsEditada
+  };
+}
+
+// Localiza a linha (ano, mês, código) numa tabela; -1 se não existe.
+function linhaTabela_(vals, ano, mesNum, cod) {
+  for (let i = 1; i < vals.length; i++) {
+    if (Number(vals[i][0]) === ano && Number(vals[i][1]) === mesNum &&
+        String(vals[i][2]) === String(cod)) return i + 1; // linha 1-based
+  }
+  return -1;
+}
+
 // Salva só os campos alterados e recalcula o Simples Nacional
-function salvarMes(aba, mes, dados) {
+function salvarMes(cod, mes, dados) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    const sh = planilha_().getSheetByName(aba);
-    if (!sh) throw new Error('Aba não encontrada: ' + aba); // B2
-    const m = lerMapa_(sh);
-    const linha = LINHA_JAN + mes;
-    const cod = String(sh.getRange('A3').getValue()).trim();
-    const colunas = {
-      ent: m.ent ? [m.ent] : [], sai: m.sai ? [m.sai] : [], cte: m.cte ? [m.cte] : [],
-      tom: m.tom ? [m.tom] : [], pres: m.pres ? [m.pres] : [], reinf: m.reinf ? [m.reinf] : [],
-      pgdas: m.pgdas ? [m.pgdas] : [], sint: m.sint ? [m.sint] : [],
-      aliq: m.aliqSai ? [m.aliqSai] : [], aliqs: m.aliqS ? [m.aliqS] : [],
-      aliqcte: m.aliqCte ? [m.aliqCte] : []
-    };
-    // Mesma ordem dos extras do getEmpresa: extras NF-e, 2ª saída, 2º prestador.
-    m.nfExtras.map(e => e.col).concat(m.sai2 ? [m.sai2] : [], m.pres2 ? [m.pres2] : []).forEach((c, i) => colunas['ex' + i] = [c]);
-    // Alíquotas dos extras, na mesma ordem.
-    m.nfExtras.map(e => e.aliq).concat(m.sai2 ? [m.aliqSai2] : [], m.pres2 ? [m.aliqPres2] : []).forEach((c, i) => colunas['exaliq' + i] = c ? [c] : []);
+    cod = String(cod || '').trim();
+    const ano = anoTrabalho_();
+    const mesNum = mes + 1;
+    const sh = planilha_().getSheetByName('SIMPLES');
+    let vals = sh.getDataRange().getValues();
+    let linha = linhaTabela_(vals, ano, mesNum, cod);
+    if (linha < 0) {
+      const cad = cadastro_();
+      const e = cad.simples.find(x => x.cod === cod);
+      if (!e) throw new Error('Empresa não encontrada: ' + cod);
+      const nova = Array(21).fill('');
+      nova[0] = ano; nova[1] = mesNum; nova[2] = Number(cod);
+      nova[3] = e.nome; nova[4] = e.cnpj;
+      sh.appendRow(nova);
+      linha = sh.getLastRow();
+      sh.getRange(linha, S.cnpj).setNumberFormat('@').setValue(e.cnpj);
+      vals = sh.getDataRange().getValues();
+    }
+    const formulas = sh.getRange(linha, 1, 1, 21).getFormulas()[0];
     const novos = {};
-    Object.keys(dados).forEach(k => { const tipo = TIPOS[k] || (k.indexOf('ex') === 0 ? 'num' : null); if (tipo) novos[k] = converter_(tipo, dados[k]); });
+    Object.keys(dados).forEach(k => { const tipo = TIPOS[k]; if (tipo) novos[k] = converter_(tipo, dados[k]); });
 
     // B1: puladosCampos diz ao frontend QUAL campo foi pulado por ter
-    // fórmula, para ele não marcar o campo como salvo. 'simples' indica
-    // que a célula do Simples tem fórmula e o valor calculado não foi
-    // gravado (a fórmula da planilha vale e não é alterada).
+    // fórmula, para ele não marcar o campo como salvo.
     const pulados = [];
     const puladosCampos = [];
     Object.keys(novos).forEach(k => {
-      if (k === 'nfce') {
-        if (m.nfce) {
-          // NFC-e na própria aba (coluna D no layout padrão): é lá que a
-          // fórmula do Simples da planilha lê. A aba auxiliar só é usada
-          // quando a aba não tem coluna de NFC-e — e nunca é criada aqui.
-          const cel = sh.getRange(linha, m.nfce);
-          if (cel.getFormula()) { pulados.push(cel.getA1Notation()); puladosCampos.push('nfce'); return; }
-          if (novos[k] === '') cel.clearContent(); else cel.setValue(novos[k]);
-        } else {
-          const s = nfce_(false);
-          if (s) {
-            const r = linhaPorCod_(s, cod, false);
-            if (r > 0) s.getRange(r, 2 + mes).setValue(novos[k]);
-          }
-        }
-        return;
-      }
-      (colunas[k] || []).forEach(c => {
-        const cel = sh.getRange(linha, c);
-        if (cel.getFormula()) { pulados.push(cel.getA1Notation()); puladosCampos.push(k); return; } // nunca apaga fórmula
-        if (novos[k] === '') cel.clearContent(); else cel.setValue(novos[k]);
-      });
+      const c = COLS[k];
+      if (!c) return;
+      const cel = sh.getRange(linha, c);
+      if (formulas[c - 1]) { pulados.push(cel.getA1Notation()); puladosCampos.push(k); return; } // nunca apaga fórmula
+      if (novos[k] === '') cel.clearContent(); else cel.setValue(novos[k]);
     });
 
     // Simples = soma de cada componente de valor × sua alíquota:
-    // saída NF-e (e 2ª saída, ex.: SEM SUB / COM SUB) + NFC-e (coluna D)
-    // + CTE/recibo, com a alíquota de cada um, + prestador NFS-e (e 2º
-    // prestador, ex.: COM RET.) × alíquota NFS-e + extras NF-e (SEM, MAQ.).
-    // No layout padrão todas as alíquotas NF-e são a mesma coluna (F),
-    // então o resultado é idêntico ao cálculo anterior.
+    // saída SEM SUB + saída COM SUB + NFC-e + CTE + prestador NFS-e.
     // (texto como "X" vale 0 e não entra na soma)
-    const r = sh.getRange(linha, 1, 1, sh.getMaxColumns()).getValues()[0];
+    const r = sh.getRange(linha, 1, 1, 21).getValues()[0];
     const n = x => typeof x === 'number' ? x : 0;
-    const g = c => c ? n(r[c - 1]) : 0;
-    const termo = (col, aliqCol) => col ? g(col) * (aliqCol ? n(r[aliqCol - 1]) : 0) : 0;
-    let nfce = 0;
-    if (m.nfce) {
-      nfce = g(m.nfce);
-    } else {
-      const sn = nfce_(false);
-      if (sn) {
-        const lr = linhaPorCod_(sn, cod, false);
-        if (lr > 0) nfce = n(sn.getRange(lr, 2 + mes).getValue());
-      }
-    }
-    const simples = Math.round((termo(m.sai, m.aliqSai) + termo(m.sai2, m.aliqSai2)
-      + nfce * (m.aliqNfce ? n(r[m.aliqNfce - 1]) : 0) + termo(m.cte, m.aliqCte)
-      + m.nfExtras.reduce((s, e) => s + termo(e.col, e.aliq), 0)
-      + termo(m.pres, m.aliqS) + termo(m.pres2, m.aliqPres2)) * 100) / 100;
-    if (m.simples) {
-      const cs = sh.getRange(linha, m.simples);
-      if (cs.getFormula()) { pulados.push(cs.getA1Notation()); puladosCampos.push('simples'); } else cs.setValue(simples);
-    }
+    const g = c => n(r[c - 1]);
+    const termo = (col, aliqCol) => g(col) * (aliqCol ? n(r[aliqCol - 1]) : 0);
+    const simples = Math.round((termo(S.sai, S.aliq) + termo(S.sai2, S.aliqSai2)
+      + termo(S.nfce, S.aliqNfce) + termo(S.cte, S.aliqCte)
+      + termo(S.pres, S.aliqS)) * 100) / 100;
+    if (formulas[S.simples - 1]) { pulados.push(sh.getRange(linha, S.simples).getA1Notation()); puladosCampos.push('simples'); }
+    else sh.getRange(linha, S.simples).setValue(simples);
 
     CacheService.getScriptCache().remove('empresas3');
     return { pulados: pulados, puladosCampos: puladosCampos, simples: simples };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Salva o mês do Presumido (sem total calculado; IR/CSLL só no trimestre).
+function salvarMesPresumido(cod, mes, dados) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    cod = String(cod || '').trim();
+    const ano = anoTrabalho_();
+    const mesNum = mes + 1;
+    const sh = planilha_().getSheetByName('PRESUMIDO');
+    let vals = sh.getDataRange().getValues();
+    let linha = linhaTabela_(vals, ano, mesNum, cod);
+    const trim = TRIMESTRE.indexOf(mes) >= 0;
+    const igreja = cod === IGREJA;
+    if (linha < 0) {
+      const cad = cadastro_();
+      const e = cad.presumido.find(x => x.cod === cod);
+      if (!e) throw new Error('Empresa não encontrada: ' + cod);
+      const nova = Array(18).fill('');
+      nova[0] = ano; nova[1] = mesNum; nova[2] = Number(cod);
+      nova[3] = e.nome; nova[4] = e.cnpj;
+      // Mês fora do trimestre: IR/CSLL nascem '---' e o status X
+      // (exceto a 127, que fica tudo em branco).
+      if (!trim && !igreja) { nova[11] = '---'; nova[12] = '---'; nova[16] = 'X'; }
+      sh.appendRow(nova);
+      linha = sh.getLastRow();
+      sh.getRange(linha, P.cnpj).setNumberFormat('@').setValue(e.cnpj);
+      vals = sh.getDataRange().getValues();
+    }
+    const formulas = sh.getRange(linha, 1, 1, 18).getFormulas()[0];
+    const novos = {};
+    Object.keys(dados).forEach(k => { const tipo = TIPOS_P[k]; if (tipo) novos[k] = converter_(tipo, dados[k]); });
+    // Normalização trimestral: fora do trimestre, IR/CSLL vazios viram
+    // '---' e o status vazio vira X (exceto a 127).
+    if (!trim && !igreja) {
+      if ('ir' in novos && novos.ir === '') novos.ir = '---';
+      if ('csll' in novos && novos.csll === '') novos.csll = '---';
+      if ('ircsll' in novos && novos.ircsll === '') novos.ircsll = 'X';
+    }
+
+    const pulados = [];
+    const puladosCampos = [];
+    Object.keys(novos).forEach(k => {
+      const c = COLS_P[k];
+      if (!c) return;
+      const cel = sh.getRange(linha, c);
+      if (formulas[c - 1]) { pulados.push(cel.getA1Notation()); puladosCampos.push(k); return; }
+      if (novos[k] === '') cel.clearContent(); else cel.setValue(novos[k]);
+    });
+
+    CacheService.getScriptCache().remove('empresas3');
+    return { pulados: pulados, puladosCampos: puladosCampos };
   } finally {
     lock.releaseLock();
   }
@@ -485,44 +456,9 @@ function salvarCidade(cod, cidade) {
   }
 }
 
-// Nova empresa: copia a aba MODELO e oculta as colunas dos tipos de nota que ela não emite
-// (se o MODELO tiver nome/código/CNPJ em outras células, ajuste A1, A3 e A17 abaixo)
-// Exclui a empresa: apaga a aba, as linhas auxiliares por código
-// (Obs, Prioridade) e limpa as células dela na aba GERAL (3 blocos lado
-// a lado — procura o código nas colunas A, G e M e limpa o bloco da linha,
-// senão o PGDAS/Sintegra fica com #REF!). Limpa o cache do Geral.
-function excluirEmpresa(aba) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const ss = planilha_();
-    if (IGN_UP.indexOf(String(aba || '').toUpperCase()) >= 0) throw new Error('Não é possível excluir essa aba');
-    const sh = ss.getSheetByName(aba);
-    if (!sh) throw new Error('Aba não encontrada: ' + aba);
-    const cod = String(sh.getRange('A3').getValue()).trim();
-    ['Obs', 'Prioridade'].forEach(nome => {
-      const s = ss.getSheetByName(nome);
-      if (!s) return;
-      const r = linhaPorCod_(s, cod, false);
-      if (r > 0) s.deleteRow(r);
-    });
-    const g = ss.getSheetByName('GERAL');
-    if (g && cod) {
-      const v = g.getDataRange().getValues();
-      for (let i = 2; i < v.length; i++) {
-        [0, 6, 12].forEach(c0 => {
-          if (String(v[i][c0]).trim() === cod) g.getRange(i + 1, c0 + 1, 1, 6).clearContent();
-        });
-      }
-    }
-    ss.deleteSheet(sh);
-    CacheService.getScriptCache().remove('empresas3');
-    return { ok: true };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
+// Nova empresa (2027): não copia mais aba MODELO — só entra com uma
+// linha na GERAL (o app já ordena por código) e passa a existir quando
+// o primeiro mês for lançado. O código tem de ser único nos dois regimes.
 function criarEmpresa(d) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -531,45 +467,49 @@ function criarEmpresa(d) {
     const nome = String(d.nome || '').trim();
     if (!/^\d+$/.test(cod)) throw new Error('Código inválido');
     if (!nome) throw new Error('Informe o nome da empresa');
+    const regime = d.regime === 'presumido' ? 'presumido' : 'simples';
     const ss = planilha_();
-    const abas = ss.getSheets();
-    abas.forEach(s => {
-      if (IGN_UP.indexOf(s.getName().toUpperCase()) >= 0) return;
-      if (String(s.getRange('A3').getValue()).trim() === cod) throw new Error('Já existe empresa com o código ' + cod);
-    });
-    const modelo = abas.filter(s => s.getName().toUpperCase() === 'MODELO')[0];
-    if (!modelo) throw new Error('Não encontrei a aba MODELO na planilha');
-
-    let titulo = nome.replace(/[\[\]\*\?:\/\\]/g, ' ').trim().slice(0, 90);
-    if (ss.getSheetByName(titulo)) titulo = titulo + ' ' + cod;
-    const novo = modelo.copyTo(ss);
-    novo.setName(titulo);
-    novo.showSheet();
-    novo.getRange('A1').setValue(nome);
-    novo.getRange('A3').setValue(Number(cod));
-    novo.getRange('A17').setNumberFormat('@').setValue(String(d.cnpj || '').replace(/\D/g, ''));
-
-    const t = d.tipos || {};
-    const m = lerMapa_(novo);
-    ['ent', 'sai', 'cte', 'tom', 'pres', 'reinf', 'sint'].forEach(k => { if (!t[k] && m[k]) novo.hideColumns(m[k]); });
-    if (!t.sai && m.sai2) novo.hideColumns(m.sai2);
-    if (!t.pres && m.pres2) novo.hideColumns(m.pres2);
-    if (!t.nfce && m.nfce) novo.hideColumns(m.nfce);
-    if (!t.sai && !t.cte && !t.nfce) m.aliqNf.forEach(c => novo.hideColumns(c));
-    if (!t.pres && m.aliqS) novo.hideColumns(m.aliqS);
-
-    // Sem NFC-e: a coluna de NFC-e da própria aba já foi oculta acima.
-    // A aba auxiliar NFCe não é criada — só se marca o flag nela caso
-    // ela já exista (compatibilidade com o modelo antigo).
-    if (!t.nfce && !m.nfce) {
-      const sn = nfce_(false);
-      if (sn) {
-        const r = linhaPorCod_(sn, cod, false);
-        if (r > 0) {
-          if (sn.getMaxColumns() < 14) sn.insertColumnsAfter(sn.getMaxColumns(), 14 - sn.getMaxColumns());
-          sn.getRange(r, 14).setValue(true);
+    const cad = cadastro_();
+    if (cad.simples.some(x => x.cod === cod) || cad.presumido.some(x => x.cod === cod))
+      throw new Error('Já existe empresa com o código ' + cod);
+    const g = ss.getSheetByName('GERAL');
+    const gv = g.getDataRange().getValues();
+    const cnpj = String(d.cnpj || '').replace(/\D/g, '');
+    if (regime === 'simples') {
+      let slot = null;
+      for (let r = 2; r <= 30 && !slot; r++) {
+        for (const c0 of [0, 6, 12]) {
+          if (disp_(gv[r] && gv[r][c0]) === '') { slot = { linha: r + 1, c0: c0 }; break; }
         }
       }
+      if (!slot) throw new Error('Sem espaço na GERAL para mais empresas do Simples');
+      const letraCod = String.fromCharCode(65 + slot.c0); // A, G ou M
+      const letraNome = String.fromCharCode(65 + slot.c0 + 1); // B, H ou N
+      const r = slot.linha;
+      const filtro = '=IFERROR(INDEX(FILTER(SIMPLES!$COL:$COL;SIMPLES!$C:$C=$' + letraCod + r +
+        ';SIMPLES!$B:$B=MATCH($A$1;' + MESES_LIT + ';0);SIMPLES!$A:$A=$B$1);1);"")';
+      g.getRange(r, slot.c0 + 1).setValue(Number(cod));
+      g.getRange(r, slot.c0 + 2).setValue(nome);
+      g.getRange(r, slot.c0 + 3).setNumberFormat('@').setValue(cnpj);
+      g.getRange(r, slot.c0 + 4).setFormula(filtro.replace(/\$COL/g, '$T'));
+      g.getRange(r, slot.c0 + 5).setFormula(filtro.replace(/\$COL/g, '$U'));
+      g.getRange(r, slot.c0 + 6).setFormula('=' + letraCod + r + '&" - "&' + letraNome + r);
+    } else {
+      let linha = -1;
+      for (let r = 34; r <= 63; r++) {
+        if (disp_(gv[r] && gv[r][0]) === '') { linha = r + 1; break; }
+      }
+      if (linha < 0) throw new Error('Sem espaço na GERAL para mais empresas do Presumido');
+      const cols = ['N', 'O', 'P', 'Q', 'R'];
+      g.getRange(linha, 1).setValue(Number(cod));
+      g.getRange(linha, 2).setValue(nome);
+      g.getRange(linha, 3).setNumberFormat('@').setValue(cnpj);
+      cols.forEach((colLetra, i) => {
+        g.getRange(linha, 4 + i).setFormula('=IF($A' + linha + '="";"";IFERROR(INDEX(FILTER(PRESUMIDO!$' +
+          colLetra + ':$' + colLetra + ';PRESUMIDO!$C:$C=$A' + linha + ';PRESUMIDO!$B:$B=MATCH($A$1;' +
+          MESES_LIT + ';0);PRESUMIDO!$A:$A=$B$1);1);""))');
+      });
+      g.getRange(linha, 9).setFormula('=IF($A' + linha + '="";"";IF(COUNTBLANK(D' + linha + ':H' + linha + ')=0;"FEITO";""))');
     }
     if (String(d.obs || '').trim()) {
       const so = obs_(true);
@@ -577,7 +517,50 @@ function criarEmpresa(d) {
       so.getRange(r, 2).setNumberFormat('@').setValue(String(d.obs));
     }
     CacheService.getScriptCache().remove('empresas3');
-    return { aba: novo.getName() };
+    return { cod: cod, regime: regime };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Exclui a empresa: apaga a linha na GERAL, todas as linhas dela nas
+// tabelas SIMPLES e PRESUMIDO e as entradas nas abas auxiliares.
+// Limpa o cache do Geral.
+function excluirEmpresa(cod) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    cod = String(cod || '').trim();
+    if (!/^\d+$/.test(cod)) throw new Error('Código inválido');
+    const ss = planilha_();
+    ['Obs', 'Prioridade'].forEach(nome => {
+      const s = ss.getSheetByName(nome);
+      if (!s) return;
+      const r = linhaPorCod_(s, cod, false);
+      if (r > 0) s.deleteRow(r);
+    });
+    const g = ss.getSheetByName('GERAL');
+    if (g) {
+      const v = g.getDataRange().getValues();
+      for (let i = 2; i <= 30; i++) {
+        [0, 6, 12].forEach(c0 => {
+          if (disp_(v[i] && v[i][c0]) === cod) g.getRange(i + 1, c0 + 1, 1, 6).clearContent();
+        });
+      }
+      for (let i = 34; i <= 63; i++) {
+        if (disp_(v[i] && v[i][0]) === cod) g.getRange(i + 1, 1, 1, 9).clearContent();
+      }
+    }
+    ['SIMPLES', 'PRESUMIDO'].forEach(nome => {
+      const sh = ss.getSheetByName(nome);
+      if (!sh) return;
+      const v = sh.getDataRange().getValues();
+      for (let i = v.length - 1; i >= 1; i--) {
+        if (String(v[i][2]) === cod) sh.deleteRow(i + 1);
+      }
+    });
+    CacheService.getScriptCache().remove('empresas3');
+    return { ok: true };
   } finally {
     lock.releaseLock();
   }
