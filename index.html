@@ -28,6 +28,8 @@
   /* Geral: cabeçalho + lista fina, tudo na tela */
   #cabg { flex:none; display:grid; gap:0 10px; margin-bottom:3px; font-size:var(--fs,12px); }
   .th, .lin { display:grid; grid-template-columns:2.4em minmax(0,1fr) 8.4em 5.2em 5.2em; align-items:center; gap:6px; padding:0 8px; min-width:0; }
+  /* Presumido: Status + os 5 status (DIME, SPED, EFD, IR/CSLL, MIT) */
+  #tela.pres .th, #tela.pres .lin { grid-template-columns:2.4em minmax(0,1fr) 8.4em 5.2em repeat(5,4.2em); }
   .th > span, .lin > span { min-width:0; overflow:hidden; }
   .th { font-size:.8em; font-weight:800; color:#5c6e6a; text-transform:uppercase; letter-spacing:.03em; }
   .th span:nth-child(n+4) { text-align:center; }
@@ -42,6 +44,8 @@
   .lin .n { white-space:nowrap; text-overflow:ellipsis; font-weight:700; }
   .lin .j { font-size:.88em; opacity:.75; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .chip { display:block; font-size:.82em; font-weight:600; line-height:1.5; padding:0 6px; border-radius:999px; background:var(--verdec); color:var(--verde); white-space:nowrap; text-align:center; overflow:hidden; text-overflow:ellipsis; }
+  .chip.mini { font-size:.78em; padding:0 4px; }
+  .chip.off { background:#eef1f0; color:#93a39f; }
 
   /* Empresa */
   .linha { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
@@ -225,13 +229,16 @@ $('fPrio').onclick = () => { marcando = !marcando; $('fPrio').className = marcan
 const chip = v => vazio(v) ? '<span></span>' : `<span class="chip" title="${esc(v)}">${esc(v)}</span>`;
 const pend = e => regime === 'presumido' ? e.status[mes] !== 'FEITO' : (vazio(e.pgdas[mes]) || vazio(e.sint[mes]));
 const CABhtml = () => regime === 'presumido'
-  ? '<div class="th"><span>Cód.</span><span>Empresa</span><span>CNPJ</span><span>Status</span><span>Feitos</span></div>'
+  ? '<div class="th"><span>Cód.</span><span>Empresa</span><span>CNPJ</span><span>Status</span><span>DIME</span><span>SPED</span><span>EFD</span><span>IR/CSLL</span><span>MIT</span></div>'
   : '<div class="th"><span>Cód.</span><span>Empresa</span><span>CNPJ</span><span>PGDAS</span><span>Sintegra</span></div>';
+// Mini-chip de um status do Presumido: rótulo sempre visível, verde quando
+// preenchido (FEITO ou X) e cinza quando vazio; o valor vai no tooltip.
+const stChip = (rot, v) => `<span class="chip mini${vazio(v) ? ' off' : ''}" title="${esc(rot)}: ${esc(vazio(v) ? 'vazio' : v)}">${esc(rot)}</span>`;
 const linhaGeral = e => {
   const base = `<div class="lin${soPend && !pend(e) ? ' oculta' : ''}${e.prio ? ' prio' : ''}" data-aba="${esc(e.aba)}" title="${esc(e.nome)}">
       <span class="c">${esc(e.cod)}</span><span class="n">${esc(e.nome)}</span><span class="j">${esc(e.cnpj)}</span>`;
   return regime === 'presumido'
-    ? base + `${chip(e.status[mes])}<span class="chip">${e.nst[mes]}/5</span></div>`
+    ? base + `${chip(e.status[mes])}${stChip('DIME', e.dime[mes])}${stChip('SPED', e.sped[mes])}${stChip('EFD', e.efd[mes])}${stChip('IR/CSLL', e.ircsll[mes])}${stChip('MIT', e.mit[mes])}</div>`
     : base + `${chip(e.pgdas[mes])}${chip(e.sint[mes])}</div>`;
 };
 function renderGeral() {
@@ -242,7 +249,7 @@ function renderGeral() {
     $('tela').innerHTML = '<div class="vazio">' + (regime === 'presumido' ? 'Nenhuma empresa do Presumido com status incompleto em ' : 'Nenhuma empresa com PGDAS ou Sintegra em branco em ') + MESES[mes].toLowerCase() + '.</div>';
     return;
   }
-  $('tela').className = 'geral' + (marcando ? ' marcando' : '');
+  $('tela').className = 'geral' + (regime === 'presumido' ? ' pres' : '') + (marcando ? ' marcando' : '');
   // com o filtro, as concluídas ficam invisíveis e as outras não saem do lugar
   $('tela').innerHTML = '<div id="cabg">' + CABhtml() + '</div><div id="grade">' + D.empresas.map(linhaGeral).join('') + '</div>';
   document.querySelectorAll('.lin').forEach(t => t.onclick = () => {
@@ -261,7 +268,8 @@ function renderGeral() {
 function ajustar() {
   const g = $('grade'); if (!g) return;
   const n = g.children.length, w = g.clientWidth, h = g.clientHeight, gap = 2;
-  const maxC = Math.max(1, Math.floor((w + 10) / 390)); let C = maxC;
+  const bw = regime === 'presumido' ? 600 : 390; // bloco mais largo: 5 status
+  const maxC = Math.max(1, Math.floor((w + 10) / bw)); let C = maxC;
   for (let k = 1; k <= maxC; k++) { if (Math.ceil(n / k) * (20 + gap) - gap <= h) { C = k; break; } }
   const R = Math.ceil(n / C), rh = Math.min(34, Math.max(19, (h - (R - 1) * gap) / R));
   $('tela').style.setProperty('--fs', Math.max(10.5, Math.min(13.5, rh * .56)) + 'px');
