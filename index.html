@@ -62,7 +62,7 @@
   .btn.pri { background:var(--tinta); color:#fff; border-color:var(--tinta); }
   .btn.perigo { color:#a33333; border-color:#e3b7b7; }
   .painel { background:#fff; border:1px solid var(--linha); border-radius:12px; padding:10px 12px; margin-bottom:8px; overflow-x:auto; }
-  table { border-collapse:collapse; width:100%; font-size:12px; }
+  table { border-collapse:collapse; width:100%; font-size:12px; table-layout:fixed; }
   th { text-align:left; font-weight:600; color:#5c6e6a; padding:4px 8px; border-bottom:1px solid var(--linha); white-space:nowrap; }
   th.g { text-align:center; font-weight:800; }
   th.nfe { background:#dcefee; color:#0b4f4a; }
@@ -74,16 +74,25 @@
      inclusive a do mês atual — o cinza vem depois e vence o destaque. */
   tr.feito td { background:#e8e8e8; }
   /* Formulário do mês a fazer: elemento central do conjunto — 25% maior,
-     grupos centralizados e destaque laranja. */
+     destaque laranja, e na MESMA grade de colunas da tabela de histórico
+     (carrossel): cada campo fica sob a sua coluna do título superior.
+     Os meses do histórico são todos iguais (12px); só o mês a fazer é
+     maior. Os inputs preenchem a coluna (width:100%) para as bordas
+     alinharem com as células da tabela. */
   .painel.central { border:2px solid var(--laranja); box-shadow:0 2px 12px rgba(0,0,0,.14); font-size:125%; }
-  .painel.central .form { justify-content:center; justify-content:safe center; }
+  .form-grid { display:grid; margin-top:10px; }
+  .form-grid .fg-cel { padding:4px 8px; min-width:0; }
+  .form-grid .fg-cel.fg-nfe { background:#e3f2f1; }
+  .form-grid .fg-cel.fg-nfs { background:#fbf0d9; }
+  .form-grid .cp input[type=text] { width:100%; }
+  .form-grid .chk input[type=text] { flex:1; min-width:0; width:auto; }
+  .form-grid #simples { width:100%; min-width:0; }
+  .fg-mes { font-weight:800; font-size:17px; white-space:nowrap; }
+  .fg-valor { font-weight:800; font-size:15px; min-height:32px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .painel.central .cp label { font-size:13px; }
-  .painel.central .cp input[type=text] { font-size:15px; padding:6px 7px; width:calc(11ch + 16px); }
-  .painel.central .cp input.curto { width:calc(7ch + 16px); }
-  .painel.central .gt { font-size:13.5px; }
+  .painel.central .form-grid .cp input[type=text] { font-size:15px; padding:6px 7px; }
   .painel.central .bola { width:27px; height:27px; }
-  .painel.central #simples { font-size:19px; height:32px; min-width:125px; }
-  .painel.central #calcPres { font-size:15px; }
+  .painel.central #simples { font-size:19px; height:32px; }
   .painel.central .st { font-size:15px; }
   .painel.central .cab b { font-size:17px; }
 
@@ -155,7 +164,7 @@ const IDS_SIMPLES = { ent:'fent', sai:'fsai', nfce:'fnfce', cte:'fcte', aliq:'fa
 const IDS_PRES = { ent:'pfent', sai:'pfsai', nfce:'pfnfce', tom:'pftom', pres:'pfpres',
   ir:'pfir', csll:'pfcsll', dime:'fdime', sped:'fsped', efd:'fefd', ircsll:'fircsll', mit:'fmit' };
 // icms/ibs/cbs não são editáveis: o backend calcula e o formulário só
-// mostra a prévia em #calcPres.
+// mostra a prévia nas células #calcIcms/#calcIbs/#calcCbs do formulário central.
 // (os 5 status usam id 'f…' porque o ck() monta o campo como 'f'+chave —
 // igual a pgdas/sint no Simples — senão o mudancas() não os enxergaria)
 const ROTULOS = { ent:'Entradas', sai:'Saídas', nfce:'NFC-e', cte:'CTE / Recibo', aliq:'Alíquota', aliqnfce:'Alíquota NFC-e', aliqcte:'Alíquota CTE', tom:'Tomador', pres:'Prestador', aliqs:'Alíquota NFS-e', reinf:'REINF', pgdas:'PGDAS', sint:'Sintegra', icms:'Icms', ibs:'Ibs', cbs:'Cbs', ir:'IR', csll:'CSLL', dime:'DIME', sped:'SPED', efd:'EFD', ircsll:'IR/CSLL', mit:'MIT' };
@@ -463,11 +472,47 @@ function linhaTab(l, i, ctx) {
   const cls = feito ? 'feito' : '';
   return `<tr class="${cls}"><td>${l.ano} ${MESES[l.mes]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${ctx.nfce ? `<td>${m(l.nfce)}</td>` : ''}${ctx.nfce && ctx.aliqNfce ? `<td>${pct(l.aliqnfce)}</td>` : ''}<td>${m(l.cte)}</td>${ctx.aliqCte ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
 }
+// Grade de colunas do conjunto (carrossel): a tabela de cima, o
+// formulário central e a tabela de baixo usam a MESMA grade — cada coluna
+// tem um peso e o percentual é o peso sobre o total. Assim cada campo do
+// formulário fica verticalmente alinhado sob a sua coluna do título
+// superior, mesmo quando as colunas variam (COM SUB, alíquota de NFC-e
+// ou de CTE só quando diferem). O zoom é só tamanho: a grade é a mesma.
+function gradeCols(cols) {
+  const tot = cols.reduce((s, c) => s + c.peso, 0);
+  return cols.map(c => ({ ch: c.ch, grupo: c.grupo || '', pct: +(c.peso / tot * 100).toFixed(3) }));
+}
+const colgroupHtml = cols => `<colgroup>${cols.map(c => `<col style="width:${c.pct}%">`).join('')}</colgroup>`;
+const gradeStyle = cols => cols.map(c => c.pct + '%').join(' ');
+// Colunas do Simples, na mesma ordem das células da tabela (linhaTab):
+// Mês, Entradas, Saídas, Alíq., extras NF-e, NFC-e, Alíq. NFC-e, CTE,
+// Alíq. CTE, Tomador, Prestador, extras NFS-e, Alíq. NFS-e, Simples,
+// REINF, PGDAS, Sintegra.
+function colunasSimples(ctx) {
+  const cols = [{ ch: 'mes', peso: 11 }, { ch: 'ent', grupo: 'nfe', peso: 8 }, { ch: 'sai', grupo: 'nfe', peso: 8 }, { ch: 'aliq', grupo: 'nfe', peso: 6 }];
+  (ctx.ex || []).filter(x => (x.grupo || 'nf') === 'nf').forEach(x => {
+    cols.push({ ch: 'ex:' + x.chave, grupo: 'nfe', peso: 9 });
+    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'nfe', peso: 6 });
+  });
+  if (ctx.nfce) cols.push({ ch: 'nfce', peso: 9 });
+  if (ctx.nfce && ctx.aliqNfce) cols.push({ ch: 'aliqnfce', peso: 6 });
+  cols.push({ ch: 'cte', peso: 10 });
+  if (ctx.aliqCte) cols.push({ ch: 'aliqcte', peso: 6 });
+  cols.push({ ch: 'tom', grupo: 'nfs', peso: 8 }, { ch: 'pres', grupo: 'nfs', peso: 10 });
+  (ctx.ex || []).filter(x => x.grupo === 'nfs').forEach(x => {
+    cols.push({ ch: 'ex:' + x.chave, grupo: 'nfs', peso: 9 });
+    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'nfs', peso: 6 });
+  });
+  cols.push({ ch: 'aliqs', peso: 7 }, { ch: 'simples', peso: 9 }, { ch: 'reinf', peso: 7 }, { ch: 'pgdas', peso: 8 }, { ch: 'sint', peso: 8 });
+  return gradeCols(cols);
+}
 // Tabela de histórico para um trecho da janela (linhas dadas, com o índice
 // `ini` na janela — os valores dos extras são indexados na janela).
 // O mês selecionado não entra aqui: ele é o formulário do mês a fazer,
-// no meio do conjunto. O cabeçalho se repete nos dois trechos.
-const tabelaHtml = (linhas, ctx, ini) => {
+// no meio do conjunto. Só a tabela de cima (comCab) tem o cabeçalho; a
+// tabela dos meses próximos (embaixo) é só as linhas de dados, com as
+// mesmas colunas e larguras da de cima (o <colgroup> é o mesmo).
+const tabelaHtml = (linhas, ctx, ini, comCab) => {
   const ex = ctx.ex;
   const exNf = ex.filter(x => (x.grupo || 'nf') === 'nf');
   const exNfs = ex.filter(x => x.grupo === 'nfs');
@@ -476,9 +521,9 @@ const tabelaHtml = (linhas, ctx, ini) => {
   const nNf = 3 + exNf.reduce((s, x) => s + (mostraAliqExTab(x, ctx.win) ? 2 : 1), 0); // Entradas, Saídas, Alíq. + extras
   const nNfs = 2 + exNfs.reduce((s, x) => s + (mostraAliqExTab(x, ctx.win) ? 2 : 1), 0); // Tomador, Prestador + extras
   const sai2 = ex.some(x => x.chave === 'sai2');
-  return `<table>
-  <tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${ctx.nfce ? '<th rowspan="2">Saída NFC-e</th>' : ''}${ctx.nfce && ctx.aliqNfce ? '<th rowspan="2">Alíq. NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${ctx.aliqCte ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
-  <tr><th class="g nfe">Entradas</th><th class="g nfe">${sai2 ? esc(E.rotSai || 'Saídas') : 'Saídas'}</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>
+  const cab = comCab === false ? '' : `<tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${ctx.nfce ? '<th rowspan="2">Saída NFC-e</th>' : ''}${ctx.nfce && ctx.aliqNfce ? '<th rowspan="2">Alíq. NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${ctx.aliqCte ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
+  <tr><th class="g nfe">Entradas</th><th class="g nfe">${sai2 ? esc(E.rotSai || 'Saídas') : 'Saídas'}</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>`;
+  return `<table>${colgroupHtml(colunasSimples(ctx))}${cab}
   ${linhas.map((l, i) => linhaTab(l, ini + i, ctx)).join('')}</table>`;
 };
 // Contexto do histórico (janela inteira — os dois trechos usam as mesmas
@@ -487,8 +532,8 @@ const ctxHistSimples = () => {
   const win = mesesJanela();
   return { win: win, ex: extrasTab(win), nfce: temNfceTab(win), aliqNfce: difAliqNfceTab(win), aliqCte: difAliqCteTab(win) };
 };
-const tabelaAntesHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(0, 5), c, 0); };
-const tabelaDepoisHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(6), c, 6); };
+const tabelaAntesHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(0, 5), c, 0, true); };
+const tabelaDepoisHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(6), c, 6, false); };
 // Recarrega só os dois trechos do histórico (antes/depois) — o formulário
 // do mês a fazer continua no meio, sem ser remontado nem sair do lugar.
 function atualizarHistorico() {
@@ -502,6 +547,44 @@ const off = id => E.ativos[ID2K[id]] === false;
 const cp = (id, rot) => `<div class="cp"><label for="${id}">${rot}</label><input type="text" id="${id}" autocomplete="off" ${off(id) ? 'disabled title="Esta empresa não tem essa coluna"' : ''}></div>`;
 const ck = k => { const o = off('f' + k) ? 'disabled' : ''; return `<div class="cp"><label for="f${k}">Situação</label><div class="chk"><input type="checkbox" class="bola" id="c${k}" ${o} aria-label="Marcar ${k} como feito"><input type="text" id="f${k}" class="curto" autocomplete="off" ${o}></div></div>`; };
 const gr = (cls, titulo, corpo) => `<div class="grupo ${cls}"><div class="gt">${titulo}</div><div class="gi">${corpo}</div></div>`;
+// Célula do formulário central do Simples para uma coluna da grade
+// (colunasSimples). Quando o formulário não tem esse campo (ex.: a janela
+// tem NFC-e mas a empresa no ano atual não), a célula fica vazia — a
+// coluna continua existindo para o alinhamento não deslocar. Os IDs dos
+// inputs são os mesmos de antes (o cálculo ao vivo e o autosave dependem
+// deles); só muda o layout: grade em vez de grupos flex.
+function celulaFormSimples(ch) {
+  if (ch === 'mes') return `<div class="cp"><label>Mês</label><div class="fg-mes">${esc(MESES[mes] + ' ' + anoBase())}</div></div>`;
+  if (ch === 'ent') return cp('fent', 'Entradas');
+  if (ch === 'sai') return cp('fsai', temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas');
+  if (ch === 'aliq') return cp('faliq', '%');
+  if (ch.indexOf('ex:') === 0) {
+    const fi = (E.extras || []).findIndex(x => x.chave === ch.slice(3));
+    return fi >= 0 ? cp('fex' + fi, 'Valor') : '';
+  }
+  if (ch.indexOf('exaliq:') === 0) {
+    const fi = (E.extras || []).findIndex(x => x.chave === ch.slice(7));
+    return fi >= 0 && IDS['exaliq' + fi] ? cp('fexaliq' + fi, 'Alíquota %') : '';
+  }
+  if (ch === 'nfce') return temNfce() ? cp('fnfce', 'Saída') : '';
+  if (ch === 'aliqnfce') return (temNfce() && difAliqNfce()) ? cp('faliqnfce', '%') : '';
+  if (ch === 'cte') return cp('fcte', 'Valor');
+  if (ch === 'aliqcte') return difAliqCte() ? cp('faliqcte', '%') : '';
+  if (ch === 'tom') return cp('ftom', 'Tomador');
+  if (ch === 'pres') return cp('fpres', 'Prestador');
+  if (ch === 'aliqs') return cp('faliqs', '%');
+  if (ch === 'simples') return `<div class="cp"><label>Simples Nacional</label><div id="simples" title="(Saída SEM SUB × alíquota) + (Saída COM SUB × alíquota) + (NFC-e × alíquota) + (CTE × alíquota) + (Prestador × alíquota NFS-e)">R$ 0,00</div></div>`;
+  if (ch === 'reinf') return cp('freinf', 'Valor');
+  if (ch === 'pgdas') return ck('pgdas');
+  if (ch === 'sint') return ck('sint');
+  return '';
+}
+// Formulário central do Simples na mesma grade da tabela de histórico
+// (data-col marca a coluna de cada célula, para conferência).
+const formGridSimplesHtml = () => {
+  const cols = colunasSimples(ctxHistSimples());
+  return `<div class="form-grid" style="grid-template-columns:${gradeStyle(cols)}">${cols.map(c => `<div class="fg-cel${c.grupo ? ' fg-' + c.grupo : ''}" data-col="${esc(c.ch)}">${celulaFormSimples(c.ch)}</div>`).join('')}</div>`;
+};
 
 function obsHtml(edit) {
   // A cidade não mora mais nas observações: a linha "CIDADE: ..." (quando
@@ -551,22 +634,7 @@ function renderEmpresa() {
   $('tela').innerHTML = seletor() + `
     <div class="painel" id="tabAntes">${tabelaAntesHtml()}</div>
     <div class="painel central" id="painelForm"><div class="cab"><b>${MESES[mes]} ${anoBase()} · mês a fazer</b><span id="st" class="st"></span></div>
-      <div class="form">
-        ${gr('nfe', 'NF-e', cp('fent', 'Entradas') + cp('fsai', temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas'))}
-        ${gr('', 'Alíquota', cp('faliq', '%'))}
-        ${(E.extras || []).map((x, i) => (x.grupo || 'nf') === 'nf' ? gr('', x.rotulo, cp('fex' + i, 'Valor') + (mostraAliqEx(x) ? cp('fexaliq' + i, 'Alíquota %') : '')) : '').join('')}
-        ${temNfce() ? gr('', 'NFC-e', cp('fnfce', 'Saída')) : ''}
-        ${temNfce() && difAliqNfce() ? gr('', 'Alíquota NFC-e', cp('faliqnfce', '%')) : ''}
-        ${gr('', 'CTE / Recibo', cp('fcte', 'Valor'))}
-        ${difAliqCte() ? gr('', 'Alíquota CTE', cp('faliqcte', '%')) : ''}
-        ${gr('nfs', 'NFS-e', cp('ftom', 'Tomador') + cp('fpres', 'Prestador'))}
-        ${(E.extras || []).map((x, i) => x.grupo === 'nfs' ? gr('', x.rotulo, cp('fex' + i, 'Valor') + (mostraAliqEx(x) ? cp('fexaliq' + i, 'Alíquota %') : '')) : '').join('')}
-        ${gr('', 'Alíq. NFS-e', cp('faliqs', '%'))}
-        ${gr('', 'Simples Nacional', '<div id="simples" title="(Saída SEM SUB × alíquota) + (Saída COM SUB × alíquota) + (NFC-e × alíquota) + (CTE × alíquota) + (Prestador × alíquota NFS-e)">R$ 0,00</div>')}
-        ${gr('', 'REINF', cp('freinf', 'Valor'))}
-        ${gr('', 'PGDAS', ck('pgdas'))}
-        ${gr('', 'Sintegra', ck('sint'))}
-      </div></div>
+      ${formGridSimplesHtml()}</div>
     <div class="painel" id="tabDepois">${tabelaDepoisHtml()}</div>
     <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>
     <div class="linha" style="justify-content:flex-end"><button class="btn perigo" id="excluir">Excluir empresa</button></div>`;
@@ -714,10 +782,27 @@ function renderEmpresa() {
 }
 
 /* ---------- Página 2b: Empresa do Presumido ————— */
+// Colunas do Presumido (16, fixas), na mesma ordem da tabela: Mês,
+// Entradas, Saídas, NFC-e, Tomados, Prestados, Icms, Ibs, Cbs, IR, CSLL,
+// DIME, SPED, EFD, IR/CSLL, MIT. Os status precisam de coluna mais larga
+// (o formulário tem bola + campo); os valores, de menos — autorizado
+// pelo Mano (deixar algo menor ou maior para alinhar).
+function colunasPres() {
+  return gradeCols([
+    { ch: 'mes', peso: 8 }, { ch: 'ent', peso: 6.5 }, { ch: 'sai', peso: 6.5 },
+    { ch: 'nfce', peso: 6.5 }, { ch: 'tom', peso: 6.5 }, { ch: 'pres', peso: 6.5 },
+    { ch: 'icms', peso: 6 }, { ch: 'ibs', peso: 6 }, { ch: 'cbs', peso: 6 },
+    { ch: 'ir', peso: 6 }, { ch: 'csll', peso: 6 },
+    { ch: 'dime', peso: 7 }, { ch: 'sped', peso: 7 }, { ch: 'efd', peso: 7 },
+    { ch: 'ircsll', peso: 7 }, { ch: 'mit', peso: 7 }]);
+}
 // Tabela de histórico do Presumido para um trecho da janela. O mês
 // selecionado não entra aqui: ele é o formulário, no meio do conjunto.
-const tabelaPresHtml = linhas => `<table>
-  <tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>NFC-e</th><th>Tomados</th><th>Prestados</th><th>Icms</th><th>Ibs</th><th>Cbs</th><th>IR</th><th>CSLL</th><th>DIME</th><th>SPED</th><th>EFD</th><th>IR/CSLL</th><th>MIT</th></tr>
+// Só a tabela de cima (comCab) tem o cabeçalho; a dos meses próximos é
+// só as linhas de dados, com as mesmas colunas e larguras (o <colgroup>
+// é o mesmo).
+const tabelaPresHtml = (linhas, comCab) => `<table>${colgroupHtml(colunasPres())}${comCab === false ? '' : `
+  <tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>NFC-e</th><th>Tomados</th><th>Prestados</th><th>Icms</th><th>Ibs</th><th>Cbs</th><th>IR</th><th>CSLL</th><th>DIME</th><th>SPED</th><th>EFD</th><th>IR/CSLL</th><th>MIT</th></tr>`}
   ${linhas.map(l => {
     // Mês concluído (os 5 status preenchidos): linha cinza claro,
     // inclusive a do mês atual — vale X e FEITO.
@@ -727,8 +812,35 @@ const tabelaPresHtml = linhas => `<table>
     const cls = feito ? 'feito' : '';
     return `<tr class="${cls}"><td>${l.ano} ${MESES[l.mes]}</td><td>${dinheiro(l.ent)}</td><td>${dinheiro(l.sai)}</td><td>${dinheiro(l.nfce)}</td><td>${dinheiro(l.tom)}</td><td>${dinheiro(l.pres)}</td><td>${dinheiro(l.icms)}</td><td>${dinheiro(l.ibs)}</td><td>${dinheiro(l.cbs)}</td><td>${dinheiro(l.ir)}</td><td>${dinheiro(l.csll)}</td><td>${pill(l.dime)}</td><td>${pill(l.sped)}</td><td>${pill(l.efd)}</td><td>${pill(l.ircsll)}</td><td>${pill(l.mit)}</td></tr>`;
   }).join('')}</table>`;
-const tabelaPresAntesHtml = () => tabelaPresHtml(mesesJanela().slice(0, 5));
-const tabelaPresDepoisHtml = () => tabelaPresHtml(mesesJanela().slice(6));
+const tabelaPresAntesHtml = () => tabelaPresHtml(mesesJanela().slice(0, 5), true);
+const tabelaPresDepoisHtml = () => tabelaPresHtml(mesesJanela().slice(6), false);
+// Célula do formulário central do Presumido para uma coluna da grade.
+// Icms/Ibs/Cbs são só-leitura (o backend calcula): cada um tem a sua
+// célula (#calcIcms/#calcIbs/#calcCbs), sob a sua coluna — a prévia
+// antiga em linha única (#calcPres) não existe mais.
+function celulaFormPres(ch) {
+  if (ch === 'mes') return `<div class="cp"><label>Mês</label><div class="fg-mes">${esc(MESES[mes] + ' ' + anoBase())}</div></div>`;
+  if (ch === 'ent') return cp('pfent', 'Entradas');
+  if (ch === 'sai') return cp('pfsai', 'Saídas');
+  if (ch === 'nfce') return cp('pfnfce', 'Saída');
+  if (ch === 'tom') return cp('pftom', 'Tomados');
+  if (ch === 'pres') return cp('pfpres', 'Prestados');
+  if (ch === 'icms') return `<div class="cp"><label>Icms</label><div class="fg-valor" id="calcIcms">…</div></div>`;
+  if (ch === 'ibs') return `<div class="cp"><label>Ibs</label><div class="fg-valor" id="calcIbs">…</div></div>`;
+  if (ch === 'cbs') return `<div class="cp"><label>Cbs</label><div class="fg-valor" id="calcCbs">…</div></div>`;
+  if (ch === 'ir') return cp('pfir', 'IR');
+  if (ch === 'csll') return cp('pfcsll', 'CSLL');
+  if (ch === 'dime') return ck('dime');
+  if (ch === 'sped') return ck('sped');
+  if (ch === 'efd') return ck('efd');
+  if (ch === 'ircsll') return ck('ircsll');
+  if (ch === 'mit') return ck('mit');
+  return '';
+}
+const formGridPresHtml = () => {
+  const cols = colunasPres();
+  return `<div class="form-grid" style="grid-template-columns:${gradeStyle(cols)}">${cols.map(c => `<div class="fg-cel" data-col="${esc(c.ch)}">${celulaFormPres(c.ch)}</div>`).join('')}</div>`;
+};
 
 function renderEmpresaPres() {
   $('tela').className = '';
@@ -744,18 +856,7 @@ function renderEmpresaPres() {
   $('tela').innerHTML = seletor() + `
     <div class="painel" id="tabAntes">${tabelaPresAntesHtml()}</div>
     <div class="painel central" id="painelForm"><div class="cab"><b>${MESES[mes]} ${anoBase()} · mês a fazer</b><span id="st" class="st"></span></div>
-      <div class="form">
-        ${gr('nfe', 'NF-e', cp('pfent', 'Entradas') + cp('pfsai', 'Saídas'))}
-        ${gr('', 'NFC-e', cp('pfnfce', 'Saída'))}
-        ${gr('nfs', 'NFS-e', cp('pftom', 'Tomados') + cp('pfpres', 'Prestados'))}
-        ${gr('', 'Impostos (calculado)', '<div id="calcPres" title="ICMS = saída × taxa ICMS; IBS/CBS = (saída + prestados) × taxa; IR/CSLL no trimestre">…</div>')}
-        ${gr('', 'IR / CSLL', cp('pfir', 'IR') + cp('pfcsll', 'CSLL'))}
-        ${gr('', 'DIME', ck('dime'))}
-        ${gr('', 'SPED', ck('sped'))}
-        ${gr('', 'EFD', ck('efd'))}
-        ${gr('', 'IR/CSLL', ck('ircsll'))}
-        ${gr('', 'MIT', ck('mit'))}
-      </div></div>
+      ${formGridPresHtml()}</div>
     <div class="painel" id="tabDepois">${tabelaPresDepoisHtml()}</div>
     <div class="painel"><div class="cab"><b>Parâmetros da empresa</b><span class="st">Salva ao sair do campo, igual à Cidade</span></div>
       <div class="form">
@@ -845,18 +946,14 @@ function renderEmpresaPres() {
   // Número no texto? (X ou vazio não é número — vale 0 no cálculo, e o
   // ICMS vira 'X' quando a saída não é número.)
   const ehNumero = s => { s = String(s == null ? '' : s).replace(/[R$\s%]/g, ''); if (!s) return false; const n = s.indexOf(',') >= 0 ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s); return !isNaN(n); };
-  // Mostra os valores calculados na prévia (e espelha IR/CSLL nos campos
-  // só-leitura quando são calculados).
+  // Mostra os valores calculados na prévia — um por coluna (Icms, Ibs,
+  // Cbs), sob o seu título — e espelha IR/CSLL nos campos só-leitura
+  // quando são calculados.
   const exibirCalc = c => {
-    const el = $('calcPres');
-    if (el) {
-      const partes = ['ICMS ' + (c.icms === 'X' ? 'X' : (c.icms === '' ? '—' : dinheiro(c.icms)))];
-      partes.push('IBS ' + (c.ibs === '' || c.ibs == null ? '—' : dinheiro(c.ibs)));
-      partes.push('CBS ' + (c.cbs === '' || c.cbs == null ? '—' : dinheiro(c.cbs)));
-      if (trim && c.ir != null) partes.push('IR ' + dinheiro(c.ir));
-      if (trim && c.csll != null) partes.push('CSLL ' + dinheiro(c.csll));
-      el.textContent = partes.join(' · ');
-    }
+    const setTxt = (id, t) => { const el = $(id); if (el) el.textContent = t; };
+    setTxt('calcIcms', c.icms === 'X' ? 'X' : (c.icms === '' ? '—' : dinheiro(c.icms)));
+    setTxt('calcIbs', (c.ibs === '' || c.ibs == null) ? '—' : dinheiro(c.ibs));
+    setTxt('calcCbs', (c.cbs === '' || c.cbs == null) ? '—' : dinheiro(c.cbs));
     const temPr = E.parametros && typeof E.parametros.presuncao === 'number';
     if (trim && temPr) {
       if (c.ir != null && $('pfir')) $('pfir').value = mF(c.ir);
