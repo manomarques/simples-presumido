@@ -1185,7 +1185,8 @@ function renderEmpresaPres() {
       if (c.csll != null && $('pfcsll')) $('pfcsll').value = mF(c.csll);
     }
   };
-  // Cálculo ao vivo enquanto digita (mesma regra do backend; CTE = 0).
+  // Cálculo ao vivo enquanto digita (mesma regra do backend; CTE = 0;
+  // ICMS creditado na base de IBS/CBS).
   const calcPres = () => {
     const v = id => { const el = $(id); return el ? num(el.value) : 0; };
     const prm = E.parametros || {};
@@ -1197,9 +1198,13 @@ function renderEmpresaPres() {
     const saiStr = saiEl ? saiEl.value : '';
     c.icms = ehNumero(saiStr) ? Math.round(sai * tIcms * 100) / 100 : (String(saiStr).trim().toUpperCase() === 'X' ? 'X' : '');
     const base = sai + pres;
+    // Crédito de ICMS: o ICMS calculado é deduzido da base de IBS/CBS
+    // (ICMS 'X'/em branco vale 0 de crédito).
+    const credito = typeof c.icms === 'number' ? c.icms : 0;
+    const baseCred = base - credito;
     const temNum = ehNumero(saiEl ? saiEl.value : '') || ehNumero(presEl ? presEl.value : '');
-    c.ibs = typeof prm.ibs === 'number' && temNum ? Math.round(base * prm.ibs * 100) / 100 : '';
-    c.cbs = typeof prm.cbs === 'number' && temNum ? Math.round(base * prm.cbs * 100) / 100 : '';
+    c.ibs = typeof prm.ibs === 'number' && temNum ? Math.round(baseCred * prm.ibs * 100) / 100 : '';
+    c.cbs = typeof prm.cbs === 'number' && temNum ? Math.round(baseCred * prm.cbs * 100) / 100 : '';
     // IR/CSLL do trimestre: soma os 3 meses (o atual com o valor digitado).
     const presunc = typeof prm.presuncao === 'number' ? prm.presuncao : null;
     if (trim && presunc != null && E.cod !== '127') {

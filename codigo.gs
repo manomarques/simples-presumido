@@ -601,8 +601,10 @@ function somasTrimestre_(sh, ano, cod, mes, cfgMod) {
 // Recalcula e grava os campos calculados do Presumido numa linha.
 // ICMS = saída × taxa ICMS (padrão 12%); 'X' quando a saída é 'X',
 // em branco quando a saída está em branco (igual ao histórico migrado).
-// IBS/CBS = (saída + prestados) × taxa; em branco quando a taxa está vazia
-// ou quando saída e prestados são ambos não-numéricos (X/branco vale 0).
+// IBS/CBS = (saída + prestados − ICMS) × taxa: o ICMS é creditado,
+// deduzido da base antes de aplicar a taxa; em branco quando a taxa está
+// vazia ou quando saída e prestados são ambos não-numéricos (X/branco
+// vale 0, e o crédito é 0 quando o ICMS é X/em branco).
 // IR/CSLL só em mês de trimestre e com PRESUNÇÃO preenchida (exceto a 127):
 // base IR = (SAIDA trim × 8%) + (PRES trim × PRESUNÇÃO);
 // IR = base IR × 15% + 10% sobre o que passar de 60.000;
@@ -628,10 +630,13 @@ function recalcularPresumido_(sh, linha, formulas, params, presuncao, mes, igrej
       : (String(saiV).toUpperCase() === 'X' ? 'X' : '');
     out.icms = icms;
     gravarCalc_(sh, linha, formulas, P.icms, 'icms', icms, pulados, puladosCampos);
+    // Crédito de ICMS: o ICMS calculado é deduzido da base de IBS/CBS
+    // (ICMS 'X'/em branco vale 0 de crédito).
+    const creditoIcms = typeof icms === 'number' ? icms : 0;
     ['ibs', 'cbs'].forEach(k => {
       const t = typeof params[k] === 'number' ? params[k] : null;
       let v = '';
-      if (t != null && (isNum(saiV) || isNum(presV))) v = Math.round((nn(saiV) + nn(presV)) * t * 100) / 100;
+      if (t != null && (isNum(saiV) || isNum(presV))) v = Math.round((nn(saiV) + nn(presV) - creditoIcms) * t * 100) / 100;
       out[k] = v;
       gravarCalc_(sh, linha, formulas, P[k], k, v, pulados, puladosCampos);
     });
