@@ -87,14 +87,13 @@
   .form-grid .cp input[type=text] { width:100%; }
   .form-grid .chk input[type=text] { flex:1; min-width:0; width:auto; }
   .form-grid #simples { width:100%; min-width:0; }
-  .fg-mes { font-weight:800; font-size:17px; white-space:nowrap; }
+  .fg-mes { font-weight:800; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .fg-valor { font-weight:800; font-size:15px; min-height:32px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .painel.central .cp label { font-size:13px; }
   .painel.central .form-grid .cp input[type=text] { font-size:15px; padding:6px 7px; }
   .painel.central .bola { width:27px; height:27px; }
   .painel.central #simples { font-size:19px; height:32px; }
   .painel.central .st { font-size:15px; }
-  .painel.central .cab b { font-size:17px; }
 
   /* Lançamento em uma linha só */
   .cab { display:flex; justify-content:space-between; align-items:center; gap:10px; }
@@ -554,7 +553,7 @@ const gr = (cls, titulo, corpo) => `<div class="grupo ${cls}"><div class="gt">${
 // inputs são os mesmos de antes (o cálculo ao vivo e o autosave dependem
 // deles); só muda o layout: grade em vez de grupos flex.
 function celulaFormSimples(ch) {
-  if (ch === 'mes') return `<div class="cp"><label>Mês</label><div class="fg-mes">${esc(MESES[mes] + ' ' + anoBase())}</div></div>`;
+  if (ch === 'mes') return `<div class="cp"><label>Mês</label><div class="fg-mes">${esc(MESES[mes])}</div></div>`;
   if (ch === 'ent') return cp('fent', 'Entradas');
   if (ch === 'sai') return cp('fsai', temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas');
   if (ch === 'aliq') return cp('faliq', '%');
@@ -633,7 +632,7 @@ function renderEmpresa() {
   if (difAliqNfce()) { IDS['aliqnfce'] = 'faliqnfce'; ID2K['faliqnfce'] = 'aliqnfce'; ROTULO_CAMPO['aliqnfce'] = 'Alíquota NFC-e'; }
   $('tela').innerHTML = seletor() + `
     <div class="painel" id="tabAntes">${tabelaAntesHtml()}</div>
-    <div class="painel central" id="painelForm"><div class="cab"><b>${MESES[mes]} ${anoBase()} · mês a fazer</b><span id="st" class="st"></span></div>
+    <div class="painel central" id="painelForm"><div class="cab"><span id="st" class="st"></span></div>
       ${formGridSimplesHtml()}</div>
     <div class="painel" id="tabDepois">${tabelaDepoisHtml()}</div>
     <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>
@@ -819,7 +818,7 @@ const tabelaPresDepoisHtml = () => tabelaPresHtml(mesesJanela().slice(6), false)
 // célula (#calcIcms/#calcIbs/#calcCbs), sob a sua coluna — a prévia
 // antiga em linha única (#calcPres) não existe mais.
 function celulaFormPres(ch) {
-  if (ch === 'mes') return `<div class="cp"><label>Mês</label><div class="fg-mes">${esc(MESES[mes] + ' ' + anoBase())}</div></div>`;
+  if (ch === 'mes') return `<div class="cp"><label>Mês</label><div class="fg-mes">${esc(MESES[mes])}</div></div>`;
   if (ch === 'ent') return cp('pfent', 'Entradas');
   if (ch === 'sai') return cp('pfsai', 'Saídas');
   if (ch === 'nfce') return cp('pfnfce', 'Saída');
@@ -855,7 +854,7 @@ function renderEmpresaPres() {
   const trim = [2, 5, 8, 11].indexOf(mes) >= 0;
   $('tela').innerHTML = seletor() + `
     <div class="painel" id="tabAntes">${tabelaPresAntesHtml()}</div>
-    <div class="painel central" id="painelForm"><div class="cab"><b>${MESES[mes]} ${anoBase()} · mês a fazer</b><span id="st" class="st"></span></div>
+    <div class="painel central" id="painelForm"><div class="cab"><span id="st" class="st"></span></div>
       ${formGridPresHtml()}</div>
     <div class="painel" id="tabDepois">${tabelaPresDepoisHtml()}</div>
     <div class="painel"><div class="cab"><b>Parâmetros da empresa</b><span class="st">Salva ao sair do campo, igual à Cidade</span></div>
