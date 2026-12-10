@@ -102,6 +102,11 @@
   .cidade-lab { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:#5c6e6a; }
   .cidade-lab input { font-size:13px; font-weight:600; color:var(--tinta); background:#eef1f0; border:1px solid transparent; border-radius:999px; padding:3px 10px; width:150px; }
   .cidade-lab input:focus { border-color:var(--verde); background:#fff; outline:none; }
+  /* Parâmetros: Cidade e Procuração empilhadas no canto direito do painel. */
+  .lado-dir { margin-left:auto; display:flex; flex-direction:column; gap:8px; align-items:flex-end; flex:none; }
+  /* Zona de perigo dentro de um modal (excluir empresa, na engrenagem). */
+  .zona-perigo { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:14px; padding-top:12px; border-top:1px solid var(--linha); }
+  .zona-perigo span { font-size:12px; font-weight:800; color:#a33333; }
   .form { display:flex; flex-wrap:nowrap; gap:10px; align-items:flex-end; overflow-x:auto; margin-top:10px; padding-bottom:6px; }
   .grupo { flex:none; }
   .grupo.nfe, .grupo.nfs { padding:7px 6px 4px; border-radius:8px; }
@@ -479,9 +484,26 @@ function abrirModulos() {
     <h3>Módulos — ${esc(E.cod)} · ${esc(E.nome)}</h3>
     <p class="st" style="margin:0 0 10px">Desmarque o que a empresa não tem: some da tabela e do formulário, e as células em branco na planilha viram X. Os valores já lançados nunca são apagados — se o módulo voltar, eles reaparecem.</p>
     <fieldset><legend>${reg === 'presumido' ? 'Lucro Presumido' : 'Simples Nacional'}</legend>${itens}</fieldset>
-    <div class="dir"><button class="btn" id="mCan">Cancelar</button><button class="btn pri" id="mOk">Salvar módulos</button></div></div>`;
+    <div class="dir"><button class="btn" id="mCan">Cancelar</button><button class="btn pri" id="mOk">Salvar módulos</button></div>
+    <div class="zona-perigo"><span>Zona de perigo</span><button class="btn perigo" id="mExcluir">Excluir empresa</button></div></div>`;
   $('modal').className = 'on';
   $('mCan').onclick = () => { $('modal').className = ''; };
+  // Excluir empresa (agora aqui, na engrenagem): mesmo fluxo de antes —
+  // confirm(), apaga tudo no backend, volta para o Geral e recarrega.
+  $('mExcluir').onclick = () => {
+    if (!E || E.aba !== aba) return;
+    const msg = reg === 'presumido'
+      ? 'Excluir a empresa ' + E.cod + ' – ' + E.nome + '?\nIsso apaga os lançamentos, as observações e a prioridade. Não dá pra desfazer.'
+      : 'Excluir a empresa ' + E.cod + ' – ' + E.nome + '?\nIsso apaga a aba da planilha, as observações e a prioridade. Não dá pra desfazer.';
+    if (!confirm(msg)) return;
+    const abaEx = aba;
+    $('modal').className = '';
+    google.script.run.withSuccessHandler(() => {
+      if (D) D.empresas = D.empresas.filter(e => e.aba !== abaEx);
+      mudancasFn = null; E = null; aba = '';
+      ir('geral'); carregar(); aviso('Empresa excluída');
+    }).withFailureHandler(erro).excluirEmpresa(abaEx);
+  };
   $('mOk').onclick = () => {
     const mods = {};
     document.querySelectorAll('#modal [data-mod]').forEach(cb => { mods[cb.dataset.mod] = cb.checked; });
@@ -761,34 +783,59 @@ const formGridSimplesHtml = () => {
   return `<div class="form-grid" style="grid-template-columns:${gradeStyle(cols)}">${cols.map(c => `<div class="fg-cel${c.grupo ? ' fg-' + c.grupo : ''}" data-col="${esc(c.ch)}">${celulaFormSimples(c.ch)}</div>`).join('')}</div>`;
 };
 
-function obsHtml(edit) {
-  // A cidade não mora mais nas observações: a linha "CIDADE: ..." (quando
-  // só ela está na linha) não aparece aqui nem no editor.
-  const t = (E.obsEditada != null ? E.obsEditada : E.obs.join('\n')).split('\n')
+// Texto das observações como aparece no editor.
+// A cidade não mora mais nas observações: a linha "CIDADE: ..." (quando
+// só ela está na linha) não aparece aqui nem no editor.
+function textoObs() {
+  return (E.obsEditada != null ? E.obsEditada : E.obs.join('\n')).split('\n')
     .filter(l => !(/^\s*CIDADE:/i.test(l) && !/USUARIO|SENHA/i.test(l))).join('\n');
+}
+function obsHtml(edit) {
+  const t = textoObs();
   return edit
-    ? `<textarea id="obsTxt" rows="7">${esc(t)}</textarea><div class="dir"><button class="btn" id="obsCan">Cancelar</button><button class="btn pri" id="obsSal">Salvar observações</button></div>`
+    ? `<textarea id="obsTxt" rows="7">${esc(t)}</textarea><div class="dir"><button class="btn" id="obsCan">Cancelar</button></div>`
     : `<div class="obs">${t.trim() ? esc(t) : 'Sem observações.'}</div><div class="dir"><button class="btn" id="obsEd">Editar observações</button></div>`;
 }
-// Cidade: campo próprio no canto das observações, salvo ao sair do campo.
+// Cidade e Procuração: campos próprios, salvos ao sair do campo.
 function ligarCidade() {
   const ci = $('cidadeInp');
-  if (!ci) return;
-  ci.onchange = () => {
+  if (ci) ci.onchange = () => {
     const v = ci.value.trim().toUpperCase();
     ci.value = v;
     google.script.run.withSuccessHandler(() => { E.cidade = v; aviso('Cidade salva'); })
       .withFailureHandler(e => erro(e)).salvarCidade(E.cod, v);
   };
+  const pr = $('procuracaoInp');
+  if (pr) pr.onchange = () => {
+    const v = pr.value.trim().toUpperCase();
+    pr.value = v;
+    google.script.run.withSuccessHandler(() => { E.procuracao = v; aviso('Procuração salva'); })
+      .withFailureHandler(e => erro(e)).salvarProcuracao(E.cod, v);
+  };
 }
+// Observações salvam sozinhas ao sair do campo, igual à Cidade: o
+// textarea salva no change (só dispara quando o texto mudou); se sair sem
+// mudar nada, só volta para a visualização. O Cancelar descarta sem
+// salvar — o mousedown dele acontece antes do blur e marca a flag
+// (no teclado, Tab+Enter no Cancelar pode salvar: caso raro, aceito).
 function ligarObs() {
-  const ed = $('obsEd'), ca = $('obsCan'), sa = $('obsSal');
+  const ed = $('obsEd'), ca = $('obsCan');
   if (ed) ed.onclick = () => { $('obsBox').innerHTML = obsHtml(true); ligarObs(); $('obsTxt').focus(); };
   if (ca) ca.onclick = () => { $('obsBox').innerHTML = obsHtml(false); ligarObs(); };
-  if (sa) sa.onclick = () => {
-    const t = $('obsTxt').value; sa.disabled = true;
+  const tx = $('obsTxt');
+  if (!tx) return;
+  const original = textoObs();
+  let cancelando = false;
+  if (ca) ca.onmousedown = () => { cancelando = true; };
+  tx.onchange = () => {
+    if (cancelando) return;
+    const t = tx.value;
     google.script.run.withSuccessHandler(() => { E.obsEditada = t; $('obsBox').innerHTML = obsHtml(false); ligarObs(); aviso('Observações salvas'); })
-      .withFailureHandler(e => { sa.disabled = false; erro(e); }).salvarObs(E.cod, t);
+      .withFailureHandler(e => erro(e)).salvarObs(E.cod, t);
+  };
+  tx.onblur = () => {
+    if (cancelando) return;
+    if (tx.value === original) { $('obsBox').innerHTML = obsHtml(false); ligarObs(); }
   };
 }
 
@@ -818,23 +865,10 @@ function renderEmpresa() {
     <div class="painel central" id="painelForm"><div class="cab"><span id="st" class="st"></span></div>
       ${formGridSimplesHtml()}</div>
     <div class="painel" id="tabDepois">${tabelaDepoisHtml()}</div>
-    <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>
-    <div class="linha" style="justify-content:flex-end"><button class="btn perigo" id="excluir">Excluir empresa</button></div>`;
+    <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label><label class="cidade-lab">Procuração: <input type="text" id="procuracaoInp" value="${esc(E.procuracao || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
   ligarSeletor();
   ligarObs();
   ligarCidade();
-
-  // Excluir empresa: apaga a aba, as linhas auxiliares e as células na GERAL.
-  $('excluir').onclick = () => {
-    if (!E || E.aba !== aba) return;
-    if (!confirm('Excluir a empresa ' + E.cod + ' – ' + E.nome + '?\nIsso apaga a aba da planilha, as observações e a prioridade. Não dá pra desfazer.')) return;
-    const abaEx = aba;
-    google.script.run.withSuccessHandler(() => {
-      if (D) D.empresas = D.empresas.filter(e => e.aba !== abaEx);
-      mudancasFn = null; E = null; aba = '';
-      ir('geral'); carregar(); aviso('Empresa excluída');
-    }).withFailureHandler(erro).excluirEmpresa(abaEx);
-  };
 
   const l = E.meses[mes];
   // 2ª saída e 2º prestador agora têm campo próprio (como os extras NF-e);
@@ -1058,28 +1092,19 @@ function renderEmpresaPres() {
     <div class="painel central" id="painelForm"><div class="cab"><span id="st" class="st"></span></div>
       ${formGridPresHtml()}</div>
     <div class="painel" id="tabDepois">${tabelaPresDepoisHtml()}</div>
-    <div class="painel"><div class="cab"><b>Parâmetros da empresa</b><span class="st">Salva ao sair do campo, igual à Cidade</span></div>
+    <div class="painel"><div class="cab"><b>Parâmetros da empresa</b></div>
       <div class="form">
         ${gr('', 'ICMS', cp('prIcms', '%'))}${gr('', 'IBS', cp('prIbs', '%'))}
         ${gr('', 'CBS', cp('prCbs', '%'))}${gr('', 'PRESUNÇÃO', cp('prPres', '%'))}
+        <div class="lado-dir">
+          <label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label>
+          <label class="cidade-lab">Procuração: <input type="text" id="procuracaoInp" value="${esc(E.procuracao || '')}" placeholder="—" autocomplete="off"></label>
+        </div>
       </div></div>
-    <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>
-    <div class="linha" style="justify-content:flex-end"><button class="btn perigo" id="excluir">Excluir empresa</button></div>`;
+    <div class="painel"><div class="cab"><b>Observações</b></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
   ligarSeletor();
   ligarObs();
   ligarCidade();
-
-  // Excluir empresa: apaga a linha na GERAL, as linhas nas tabelas e as auxiliares.
-  $('excluir').onclick = () => {
-    if (!E || E.aba !== aba) return;
-    if (!confirm('Excluir a empresa ' + E.cod + ' – ' + E.nome + '?\nIsso apaga os lançamentos, as observações e a prioridade. Não dá pra desfazer.')) return;
-    const abaEx = aba;
-    google.script.run.withSuccessHandler(() => {
-      if (D) D.empresas = D.empresas.filter(e => e.aba !== abaEx);
-      mudancasFn = null; E = null; aba = '';
-      ir('geral'); carregar(); aviso('Empresa excluída');
-    }).withFailureHandler(erro).excluirEmpresa(abaEx);
-  };
 
   // Com PRESUNÇÃO preenchida, o IR/CSLL é calculado (não editável).
   const temPresunc = !!(E.parametros && typeof E.parametros.presuncao === 'number');

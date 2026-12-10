@@ -257,9 +257,9 @@ function cadastro_() {
   return { simples: simples, presumido: presumido };
 }
 
-// Observações, cidade e parâmetros da empresa (aba Obs: B e C, D–G).
+// Observações, cidade, procuração e parâmetros da empresa (aba Obs: B, C, H, D–G).
 function obsEmpresa_(cod) {
-  let obsEditada = null, cidade = '';
+  let obsEditada = null, cidade = '', procuracao = '';
   const parametros = { icms: '', ibs: '', cbs: '', presuncao: '' };
   const so = obs_(false);
   if (so) {
@@ -267,6 +267,7 @@ function obsEmpresa_(cod) {
     if (r > 0) {
       obsEditada = String(so.getRange(r, 2).getValue());
       cidade = String(so.getRange(r, 3).getValue() || '').trim();
+      procuracao = String(so.getRange(r, 8).getValue() || '').trim();
       // Parâmetros (fração, ex.: 0,12 = 12%) ou '' quando vazio.
       const chaves = ['icms', 'ibs', 'cbs', 'presuncao'];
       chaves.forEach((k, i) => {
@@ -275,7 +276,7 @@ function obsEmpresa_(cod) {
       });
     }
   }
-  return { obsEditada: obsEditada, cidade: cidade, parametros: parametros };
+  return { obsEditada: obsEditada, cidade: cidade, procuracao: procuracao, parametros: parametros };
 }
 
 // Valores de uma coluna da tabela, um por mês (ano e código dados).
@@ -447,7 +448,7 @@ function getEmpresaSimples_(e, ano, obs) {
     chave: 'sai2', valores: sai2, aliqVal: aliqSai2 }] : [];
   return {
     aba: e.cod, regime: 'simples', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
-    cidade: obs.cidade, ano: ano, historico: historicoSimples_(vals, ano, e.cod, modulos),
+    cidade: obs.cidade, procuracao: obs.procuracao, ano: ano, historico: historicoSimples_(vals, ano, e.cod, modulos),
     // Com COM SUB, a principal leva o rótulo real em vez de "Saídas".
     rotSai: temSai2 ? 'NFe saída SEM SUB' : '',
     // Módulos resolvidos e se a empresa já foi configurada (sem config,
@@ -486,7 +487,7 @@ function getEmpresaPres_(e, ano, obs) {
   const at = (ch, arr) => cfgMod ? !!cfgMod[ch] : !todosX(arr);
   return {
     aba: e.cod, regime: 'presumido', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
-    cidade: obs.cidade, ano: ano, historico: historicoPres_(vals, ano, e.cod), meses: meses, parametros: obs.parametros,
+    cidade: obs.cidade, procuracao: obs.procuracao, ano: ano, historico: historicoPres_(vals, ano, e.cod), meses: meses, parametros: obs.parametros,
     // Módulos resolvidos e se a empresa já foi configurada.
     modulos: modulos, temConfig: !!cfgMod,
     // Valores com X o ano todo desativam o campo; status sempre ativos.
@@ -759,6 +760,21 @@ function salvarCidade(cod, cidade) {
     if (!sh.getRange(1, 3).getValue()) sh.getRange(1, 3).setValue('Cidade');
     const r = linhaPorCod_(sh, cod, true);
     sh.getRange(r, 3).setNumberFormat('@').setValue(String(cidade || '').trim().toUpperCase());
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Procuração da empresa: campo próprio, guardado na aba "Obs" (coluna H),
+// igual à Cidade (coluna C): salva ao sair do campo.
+function salvarProcuracao(cod, procuracao) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = obs_(true);
+    if (!sh.getRange(1, 8).getValue()) sh.getRange(1, 8).setValue('Procuração');
+    const r = linhaPorCod_(sh, cod, true);
+    sh.getRange(r, 8).setNumberFormat('@').setValue(String(procuracao || '').trim().toUpperCase());
   } finally {
     lock.releaseLock();
   }
