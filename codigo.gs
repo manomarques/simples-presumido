@@ -33,6 +33,32 @@ const TIPOS_P = { ent: 'num', sai: 'num', nfce: 'num', tom: 'num', pres: 'num',
 const COLS_P = { ent: P.ent, sai: P.sai, nfce: P.nfce, tom: P.tom, pres: P.pres,
   icms: P.icms, ibs: P.ibs, cbs: P.cbs, ir: P.ir, csll: P.csll, dime: P.dime,
   sped: P.sped, efd: P.efd, ircsll: P.ircsll, mit: P.mit };
+// ---- Módulos por empresa ——
+// Módulos de valor por regime. Cada módulo cobre a coluna de valor e a
+// sua alíquota (quando há). Os demais campos são sempre visíveis:
+// Simples calculado, REINF, PGDAS, Sintegra; Icms/Ibs/Cbs/IR/CSLL e os
+// 5 status do Presumido.
+const MODULOS = {
+  simples: [
+    { chave: 'ent', rotulo: 'Entradas', cols: [S.ent] },
+    { chave: 'sai', rotulo: 'Saídas (SEM SUB)', cols: [S.sai, S.aliq] },
+    { chave: 'sai2', rotulo: 'Saída COM SUB', cols: [S.sai2, S.aliqSai2] },
+    { chave: 'nfce', rotulo: 'NFC-e', cols: [S.nfce, S.aliqNfce] },
+    { chave: 'cte', rotulo: 'CTE / Recibo', cols: [S.cte, S.aliqCte] },
+    { chave: 'tom', rotulo: 'Tomador', cols: [S.tom] },
+    { chave: 'pres', rotulo: 'Prestador', cols: [S.pres, S.aliqS] }
+  ],
+  presumido: [
+    { chave: 'ent', rotulo: 'Entradas', cols: [P.ent] },
+    { chave: 'sai', rotulo: 'Saídas', cols: [P.sai] },
+    { chave: 'nfce', rotulo: 'NFC-e', cols: [P.nfce] },
+    { chave: 'tom', rotulo: 'Tomados', cols: [P.tom] },
+    { chave: 'pres', rotulo: 'Prestados', cols: [P.pres] }
+  ]
+};
+// Colunas da aba Modulos (união das chaves dos dois regimes).
+const MODULOS_COLS = { ent: 2, sai: 3, sai2: 4, nfce: 5, cte: 6, tom: 7, pres: 8 };
+
 // IR/CSLL só nos trimestres (meses 0-based: março, junho, setembro, dezembro).
 const TRIMESTRE = [2, 5, 8, 11];
 // 127 IGREJA: dados sempre em branco, 5 status com X o ano todo —
@@ -101,6 +127,95 @@ function marcarPrioridade(cod, ligar) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ---- Aba "Modulos": módulos de valor de cada empresa ——
+// Criada se não existir — igual a Obs/Prioridade. Cabeçalho: Código +
+// uma coluna por módulo (TRUE/FALSE). Sem linha para a empresa, os
+// módulos são deduzidos dos dados (comportamento de hoje).
+function modulos_(criar) {
+  let sh = planilha_().getSheetByName('Modulos');
+  if (!sh && criar) {
+    sh = planilha_().insertSheet('Modulos');
+    sh.appendRow(['Código', 'ent', 'sai', 'sai2', 'nfce', 'cte', 'tom', 'pres']);
+  }
+  return sh;
+}
+// Config de módulos da empresa (só as chaves do regime) ou null quando
+// nunca foi configurada.
+function lerModulos_(cod, regime) {
+  const sh = modulos_(false);
+  if (!sh) return null;
+  const r = linhaPorCod_(sh, cod, false);
+  if (r < 0) return null;
+  const v = sh.getRange(r, 1, 1, 9).getValues()[0];
+  const cfg = {};
+  MODULOS[regime].forEach(m => { cfg[m.chave] = v[MODULOS_COLS[m.chave] - 1] === true; });
+  return cfg;
+}
+// Grava a linha da empresa na aba Modulos (sem backfill).
+function gravarModulos_(cod, regime, cfg) {
+  const sh = modulos_(true);
+  const r = linhaPorCod_(sh, cod, true);
+  Object.keys(MODULOS_COLS).forEach(k => {
+    sh.getRange(r, MODULOS_COLS[k]).setValue(cfg && cfg[k] === true);
+  });
+  return cfg;
+}
+// Módulos resolvidos: a config tem prioridade; sem config, vale o
+// deduzido dos dados (o comportamento de hoje).
+function resolverModulos_(regime, cfg, deduzido) {
+  const out = {};
+  MODULOS[regime].forEach(m => {
+    out[m.chave] = cfg ? !!cfg[m.chave] : !!deduzido[m.chave];
+  });
+  return out;
+}
+// Salva os módulos da empresa e preenche com 'X' as células em branco
+// dos módulos desativados nas linhas dela (qualquer ano). Valores
+// existentes nunca são apagados — se o módulo voltar, eles reaparecem.
+function salvarModulos(cod, regime, mods) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    cod = String(cod || '').trim();
+    if (!/^\d+$/.test(cod)) throw new Error('Código inválido');
+    const reg = regime === 'presumido' ? 'presumido' : 'simples';
+    const cfg = {};
+    MODULOS[reg].forEach(m => { cfg[m.chave] = mods && mods[m.chave] === true; });
+    gravarModulos_(cod, reg, cfg);
+    const nomeTabela = reg === 'presumido' ? 'PRESUMIDO' : 'SIMPLES';
+    const tsh = planilha_().getSheetByName(nomeTabela);
+    if (tsh) {
+      const vals = tsh.getDataRange().getValues();
+      const letras = 'ABCDEFGHIJKLMNOPQRSTU';
+      const a1 = [];
+      for (let i = 1; i < vals.length; i++) {
+        if (String(vals[i][2]) !== cod) continue;
+        MODULOS[reg].forEach(m => {
+          if (cfg[m.chave] !== false) return;
+          m.cols.forEach(c => {
+            if (disp_(vals[i][c - 1]) === '') a1.push(letras[c - 1] + (i + 1));
+          });
+        });
+      }
+      if (a1.length) tsh.getRangeList(a1).setValue('X');
+    }
+    CacheService.getScriptCache().remove('empresas3');
+    return { ok: true, modulos: cfg };
+  } finally {
+    lock.releaseLock();
+  }
+}
+// Linha nova (primeiro lançamento do mês): já nasce com 'X' nas colunas
+// dos módulos desativados — só quando há config; sem config, nasce em
+// branco como hoje.
+function preencherXNovaLinha_(sh, linha, regime, cfg) {
+  if (!cfg) return;
+  MODULOS[regime].forEach(m => {
+    if (cfg[m.chave] !== false) return;
+    m.cols.forEach(c => sh.getRange(linha, c).setValue('X'));
+  });
 }
 
 // ---- Conversões ——
@@ -190,7 +305,7 @@ function mapaTabela_(vals, cod) {
 // tela da empresa: 5 meses antes do selecionado, o selecionado no centro
 // (6ª linha), 6 depois. Meses sem linha na planilha saem em branco.
 // Cada registro traz ano, mes (0-based) e os mesmos campos do mês.
-function historicoSimples_(vals, ano, cod) {
+function historicoSimples_(vals, ano, cod, modulos) {
   const mapa = mapaTabela_(vals, cod);
   const n = x => typeof x === 'number' ? x : 0;
   const out = [];
@@ -202,7 +317,9 @@ function historicoSimples_(vals, ano, cod) {
       cte: g(S.cte), aliqCte: g(S.aliqCte), tom: g(S.tom), pres: g(S.pres),
       aliqs: g(S.aliqS), simples: g(S.simples), reinf: g(S.reinf),
       pgdas: g(S.pgdas), sint: g(S.sint),
-      extra: Math.round(n(g(S.sai2)) * n(g(S.aliqSai2)) * 100) / 100 });
+      // extra: igual ao do getEmpresaSimples_ — 0 quando o módulo COM SUB
+      // está desativado na config.
+      extra: (modulos && modulos.sai2 === false) ? 0 : Math.round(n(g(S.sai2)) * n(g(S.aliqSai2)) * 100) / 100 });
   }
   return out;
 }
@@ -288,8 +405,14 @@ function getEmpresaSimples_(e, ano, obs) {
     aliqS = col(S.aliqS), simples = col(S.simples), reinf = col(S.reinf),
     pgdas = col(S.pgdas), sint = col(S.sint);
   const temValor = arr => arr.some(x => disp_(x) !== '' && disp_(x).toUpperCase() !== 'X');
-  const temSai2 = temValor(sai2);
-  const temNfce = temValor(nfce);
+  // Módulos resolvidos: a config (aba Modulos) tem prioridade; sem ela,
+  // vale o deduzido dos dados (o comportamento de hoje).
+  const cfgMod = lerModulos_(e.cod, 'simples');
+  const modulos = resolverModulos_('simples', cfgMod, {
+    ent: true, sai: true, sai2: temValor(sai2), nfce: temValor(nfce),
+    cte: true, tom: true, pres: true });
+  const temSai2 = modulos.sai2;
+  const temNfce = modulos.nfce;
   // Coluna com "X" nos 12 meses: não se aplica a esta empresa — o campo
   // fica desativado no formulário (ex.: 101 – UP CELL tem CTE, Tomador
   // e Prestador só com X).
@@ -302,26 +425,34 @@ function getEmpresaSimples_(e, ano, obs) {
     pgdas: pgdas[i], sint: sint[i], sai2: sai2[i], pres2: '',
     aliqcte: aliqCte[i], aliqnfce: aliqNfce[i],
     // extra: 2ª saída (COM SUB) — já somado aqui para o cálculo do
-    // Simples no frontend não ficar abaixo do real.
-    extra: Math.round(n(sai2[i]) * n(aliqSai2[i]) * 100) / 100
+    // Simples no frontend não ficar abaixo do real. Módulo COM SUB
+    // desativado na config: entra como 0.
+    extra: modulos.sai2 ? Math.round(n(sai2[i]) * n(aliqSai2[i]) * 100) / 100 : 0
   }));
-  const ativos = { ent: ativo(ent), sai: ativo(sai), cte: ativo(cte), tom: ativo(tom),
-    pres: ativo(pres),
+  // Com config, o módulo ativo fica editável mesmo com X o ano todo; sem
+  // config, vale a regra do all-X (campo desativado quando a coluna é só X).
+  const at = (ch, arr) => cfgMod ? !!cfgMod[ch] : ativo(arr);
+  const ativos = { ent: at('ent', ent), sai: at('sai', sai), cte: at('cte', cte),
+    tom: at('tom', tom), pres: at('pres', pres),
     // REINF e Sintegra são sempre preenchíveis em todas as empresas,
     // mesmo com X o ano todo — o X é só o valor padrão, não um bloqueio.
     reinf: true, pgdas: true, sint: true,
-    aliq: ativo(aliq) || ativo(aliqSai2) || ativo(aliqNfce) || ativo(aliqCte),
-    aliqs: ativo(aliqS), nfce: temNfce };
-  if (temSai2) { ativos.ex0 = ativo(sai2); ativos.exaliq0 = ativo(sai2); }
-  ativos.aliqcte = ativo(cte);
-  ativos.aliqnfce = ativo(nfce);
+    aliq: cfgMod ? !!cfgMod.sai : (ativo(aliq) || ativo(aliqSai2) || ativo(aliqNfce) || ativo(aliqCte)),
+    aliqs: cfgMod ? !!cfgMod.pres : ativo(aliqS),
+    nfce: cfgMod ? !!cfgMod.nfce : temNfce };
+  if (temSai2) { ativos.ex0 = cfgMod ? true : ativo(sai2); ativos.exaliq0 = cfgMod ? true : ativo(sai2); }
+  ativos.aliqcte = at('cte', cte);
+  ativos.aliqnfce = at('nfce', nfce);
   const extras = temSai2 ? [{ rotulo: 'NFe saída COM SUB', col: S.sai2, grupo: 'nf',
     chave: 'sai2', valores: sai2, aliqVal: aliqSai2 }] : [];
   return {
     aba: e.cod, regime: 'simples', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
-    cidade: obs.cidade, ano: ano, historico: historicoSimples_(vals, ano, e.cod),
+    cidade: obs.cidade, ano: ano, historico: historicoSimples_(vals, ano, e.cod, modulos),
     // Com COM SUB, a principal leva o rótulo real em vez de "Saídas".
     rotSai: temSai2 ? 'NFe saída SEM SUB' : '',
+    // Módulos resolvidos e se a empresa já foi configurada (sem config,
+    // a tela continua deduzindo dos dados, como hoje).
+    modulos: modulos, temConfig: !!cfgMod,
     meses: meses, ativos: ativos, nfce: nfce, extras: extras,
     obs: [], obsEditada: obs.obsEditada
   };
@@ -345,12 +476,22 @@ function getEmpresaPres_(e, ano, obs) {
   const nst = MESES.map((_, i) => [dime[i], sped[i], efd[i], ircsll[i], mit[i]]
     .filter(x => disp_(x) !== '').length);
   const status = nst.map(n => n === 5 ? 'FEITO' : '');
+  // Módulos resolvidos: a config (aba Modulos) tem prioridade; sem ela,
+  // vale o deduzido dos dados (o comportamento de hoje).
+  const cfgMod = lerModulos_(e.cod, 'presumido');
+  const modulos = resolverModulos_('presumido', cfgMod, {
+    ent: true, sai: true, nfce: true, tom: true, pres: true });
+  // Com config, o módulo ativo fica editável mesmo com X o ano todo; sem
+  // config, vale a regra do all-X.
+  const at = (ch, arr) => cfgMod ? !!cfgMod[ch] : !todosX(arr);
   return {
     aba: e.cod, regime: 'presumido', nome: e.nome, cod: e.cod, cnpj: e.cnpj,
     cidade: obs.cidade, ano: ano, historico: historicoPres_(vals, ano, e.cod), meses: meses, parametros: obs.parametros,
+    // Módulos resolvidos e se a empresa já foi configurada.
+    modulos: modulos, temConfig: !!cfgMod,
     // Valores com X o ano todo desativam o campo; status sempre ativos.
-    ativos: { ent: !todosX(ent), sai: !todosX(sai), nfce: !todosX(nfce),
-      tom: !todosX(tom), pres: !todosX(pres),
+    ativos: { ent: at('ent', ent), sai: at('sai', sai), nfce: at('nfce', nfce),
+      tom: at('tom', tom), pres: at('pres', pres),
       icms: !todosX(icms), ibs: !todosX(ibs), cbs: !todosX(cbs),
       ir: !todosX(ir), csll: !todosX(csll),
       dime: true, sped: true, efd: true, ircsll: true, mit: true },
@@ -375,6 +516,7 @@ function salvarMes(cod, mes, dados) {
     cod = String(cod || '').trim();
     const ano = anoTrabalho_();
     const mesNum = mes + 1;
+    const cfgMod = lerModulos_(cod, 'simples');
     const sh = planilha_().getSheetByName('SIMPLES');
     let vals = sh.getDataRange().getValues();
     let linha = linhaTabela_(vals, ano, mesNum, cod);
@@ -388,6 +530,8 @@ function salvarMes(cod, mes, dados) {
       sh.appendRow(nova);
       linha = sh.getLastRow();
       sh.getRange(linha, S.cnpj).setNumberFormat('@').setValue(e.cnpj);
+      // Linha nova já nasce com 'X' nas colunas dos módulos desativados.
+      preencherXNovaLinha_(sh, linha, 'simples', cfgMod);
       vals = sh.getDataRange().getValues();
     }
     const formulas = sh.getRange(linha, 1, 1, 21).getFormulas()[0];
@@ -408,14 +552,16 @@ function salvarMes(cod, mes, dados) {
 
     // Simples = soma de cada componente de valor × sua alíquota:
     // saída SEM SUB + saída COM SUB + NFC-e + CTE + prestador NFS-e.
-    // (texto como "X" vale 0 e não entra na soma)
+    // (texto como "X" vale 0 e não entra na soma; módulo desativado na
+    // config também entra como 0)
     const r = sh.getRange(linha, 1, 1, 21).getValues()[0];
     const n = x => typeof x === 'number' ? x : 0;
     const g = c => n(r[c - 1]);
     const termo = (col, aliqCol) => g(col) * (aliqCol ? n(r[aliqCol - 1]) : 0);
-    const simples = Math.round((termo(S.sai, S.aliq) + termo(S.sai2, S.aliqSai2)
-      + termo(S.nfce, S.aliqNfce) + termo(S.cte, S.aliqCte)
-      + termo(S.pres, S.aliqS)) * 100) / 100;
+    const tm = (ch, col, aliqCol) => (!cfgMod || cfgMod[ch] !== false) ? termo(col, aliqCol) : 0;
+    const simples = Math.round((tm('sai', S.sai, S.aliq) + tm('sai2', S.sai2, S.aliqSai2)
+      + tm('nfce', S.nfce, S.aliqNfce) + tm('cte', S.cte, S.aliqCte)
+      + tm('pres', S.pres, S.aliqS)) * 100) / 100;
     if (formulas[S.simples - 1]) { pulados.push(sh.getRange(linha, S.simples).getA1Notation()); puladosCampos.push('simples'); }
     else sh.getRange(linha, S.simples).setValue(simples);
 
@@ -436,7 +582,7 @@ function gravarCalc_(sh, linha, formulas, col, chave, valor, pulados, puladosCam
 
 // Somas do trimestre (3 meses) de SAIDA e PRESTADOS, lidas da tabela.
 // X/branco vale 0. mes é 0-based; o trimestre é o do mês dado.
-function somasTrimestre_(sh, ano, cod, mes) {
+function somasTrimestre_(sh, ano, cod, mes, cfgMod) {
   const vals = sh.getDataRange().getValues();
   const ini = Math.floor(mes / 3) * 3; // 0, 3, 6 ou 9
   let qSai = 0, qPres = 0;
@@ -444,8 +590,9 @@ function somasTrimestre_(sh, ano, cod, mes) {
     const lin = linhaTabela_(vals, ano, m + 1, cod);
     if (lin < 0) continue;
     const row = vals[lin - 1];
-    qSai += typeof row[P.sai - 1] === 'number' ? row[P.sai - 1] : 0;
-    qPres += typeof row[P.pres - 1] === 'number' ? row[P.pres - 1] : 0;
+    // Módulo desativado na config entra como 0 na soma do trimestre.
+    qSai += (cfgMod && cfgMod.sai === false) ? 0 : (typeof row[P.sai - 1] === 'number' ? row[P.sai - 1] : 0);
+    qPres += (cfgMod && cfgMod.pres === false) ? 0 : (typeof row[P.pres - 1] === 'number' ? row[P.pres - 1] : 0);
   }
   return { qSai: qSai, qPres: qPres };
 }
@@ -462,14 +609,16 @@ function somasTrimestre_(sh, ano, cod, mes) {
 // CSLL = base CSLL × 9%. Arredonda só no fim, com precisão total no meio.
 // soIrCsll=true grava só IR/CSLL (propagação para o fechamento do trimestre).
 // Devolve os valores calculados.
-function recalcularPresumido_(sh, linha, formulas, params, presuncao, mes, igreja, pulados, puladosCampos, soIrCsll) {
+function recalcularPresumido_(sh, linha, formulas, params, presuncao, mes, igreja, pulados, puladosCampos, soIrCsll, cfgMod) {
   const out = {};
   // 127 IGREJA: dados sempre em branco — nunca recalcula nada.
   if (igreja) return out;
   const r = sh.getRange(linha, 1, 1, 20).getValues()[0];
   const nn = x => typeof x === 'number' ? x : 0;
   const isNum = x => typeof x === 'number';
-  const saiV = r[P.sai - 1], presV = r[P.pres - 1];
+  // Módulo desativado na config entra como vazio (0 nos cálculos).
+  const saiV = (cfgMod && cfgMod.sai === false) ? '' : r[P.sai - 1];
+  const presV = (cfgMod && cfgMod.pres === false) ? '' : r[P.pres - 1];
   if (!soIrCsll) {
     const taxaIcms = typeof params.icms === 'number' ? params.icms : 0.12;
     // ICMS: 'X' quando a saída é 'X'; em branco quando a saída está em
@@ -490,7 +639,7 @@ function recalcularPresumido_(sh, linha, formulas, params, presuncao, mes, igrej
   if (trim && presuncao != null && !igreja) {
     const ano = Number(r[P.ano - 1]);
     const cod = String(r[P.cod - 1]);
-    const s = somasTrimestre_(sh, ano, cod, mes);
+    const s = somasTrimestre_(sh, ano, cod, mes, cfgMod);
     const baseIR = s.qSai * 0.08 + s.qPres * presuncao;
     const ir = Math.round((baseIR * 0.15 + Math.max(0, baseIR - 60000) * 0.10) * 100) / 100;
     // CSLL: SAIDA × 12% + PRESTADOS × 32% (fixo — verificado na 169:
@@ -513,6 +662,7 @@ function salvarMesPresumido(cod, mes, dados) {
     cod = String(cod || '').trim();
     const ano = anoTrabalho_();
     const mesNum = mes + 1;
+    const cfgMod = lerModulos_(cod, 'presumido');
     const sh = planilha_().getSheetByName('PRESUMIDO');
     let vals = sh.getDataRange().getValues();
     let linha = linhaTabela_(vals, ano, mesNum, cod);
@@ -531,6 +681,8 @@ function salvarMesPresumido(cod, mes, dados) {
       sh.appendRow(nova);
       linha = sh.getLastRow();
       sh.getRange(linha, P.cnpj).setNumberFormat('@').setValue(e.cnpj);
+      // Linha nova já nasce com 'X' nas colunas dos módulos desativados.
+      preencherXNovaLinha_(sh, linha, 'presumido', cfgMod);
       vals = sh.getDataRange().getValues();
     }
     const formulas = sh.getRange(linha, 1, 1, 20).getFormulas()[0];
@@ -560,7 +712,7 @@ function salvarMesPresumido(cod, mes, dados) {
     });
 
     // Recálculo no backend (ICMS/IBS/CBS sempre; IR/CSLL no trimestre).
-    const calc = recalcularPresumido_(sh, linha, formulas, params, presuncao, mes, igreja, pulados, puladosCampos, false);
+    const calc = recalcularPresumido_(sh, linha, formulas, params, presuncao, mes, igreja, pulados, puladosCampos, false, cfgMod);
 
     // Propagação: ao salvar qualquer mês, se o fechamento do trimestre já
     // tiver linha, recalcula o IR/CSLL dele (a correção de um mês não
@@ -572,7 +724,7 @@ function salvarMesPresumido(cod, mes, dados) {
         const linF = linhaTabela_(v2, ano, fech + 1, cod);
         if (linF > 0) {
           const formF = sh.getRange(linF, 1, 1, 20).getFormulas()[0];
-          recalcularPresumido_(sh, linF, formF, params, presuncao, fech, igreja, pulados, puladosCampos, true);
+          recalcularPresumido_(sh, linF, formF, params, presuncao, fech, igreja, pulados, puladosCampos, true, cfgMod);
         }
       }
     }
@@ -697,6 +849,13 @@ function criarEmpresa(d) {
       const r = linhaPorCod_(so, cod, true);
       so.getRange(r, 2).setNumberFormat('@').setValue(String(d.obs));
     }
+    // Módulos escolhidos na criação (quando informados): gravados na aba
+    // Modulos; a primeira linha do mês já nasce com 'X' nos desativados.
+    if (d.modulos) {
+      const cfg = {};
+      MODULOS[regime].forEach(m => { cfg[m.chave] = d.modulos[m.chave] === true; });
+      gravarModulos_(cod, regime, cfg);
+    }
     CacheService.getScriptCache().remove('empresas3');
     return { cod: cod, regime: regime };
   } finally {
@@ -714,7 +873,7 @@ function excluirEmpresa(cod) {
     cod = String(cod || '').trim();
     if (!/^\d+$/.test(cod)) throw new Error('Código inválido');
     const ss = planilha_();
-    ['Obs', 'Prioridade'].forEach(nome => {
+    ['Obs', 'Prioridade', 'Modulos'].forEach(nome => {
       const s = ss.getSheetByName(nome);
       if (!s) return;
       const r = linhaPorCod_(s, cod, false);

@@ -138,6 +138,12 @@
   .caixa legend { font-size:12px; font-weight:800; padding:0 4px; }
   .ops { display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; }
   .caixa .op { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--tinta); margin:0 0 6px; }
+  /* Editor de módulos (engrenagem) */
+  .mod { display:flex; align-items:flex-start; gap:8px; font-size:13px; color:var(--tinta); margin:0 0 8px; cursor:pointer; }
+  .mod input { margin-top:2px; width:18px; height:18px; accent-color:var(--verde); flex:none; }
+  .mod b { display:block; }
+  .mod small { display:block; font-size:11.5px; color:#5c6e6a; }
+  #engr { font-size:17px; padding:5px 11px; line-height:1; }
 </style>
 </head>
 <body>
@@ -171,6 +177,57 @@ const IDS = {}, ID2K = {}, ROTULO_CAMPO = {};
 // Troca o mapa de campos (o render de cada regime chama antes de montar o form).
 function resetIDS(map) { Object.keys(IDS).forEach(k => { delete ID2K[IDS[k]]; delete ROTULO_CAMPO[k]; delete IDS[k]; }); Object.keys(map).forEach(k => { IDS[k] = map[k]; ID2K[map[k]] = k; ROTULO_CAMPO[k] = ROTULOS[k] || k; }); }
 resetIDS(IDS_SIMPLES);
+// Módulos de valor por empresa. Sem config (E.modulos ausente), tudo
+// ativo como antes; com config, só os ativos aparecem na tela.
+const MODULOS = {
+  simples: [
+    { chave: 'ent', rotulo: 'Entradas' },
+    { chave: 'sai', rotulo: 'Saídas (SEM SUB)' },
+    { chave: 'sai2', rotulo: 'Saída COM SUB' },
+    { chave: 'nfce', rotulo: 'NFC-e' },
+    { chave: 'cte', rotulo: 'CTE / Recibo' },
+    { chave: 'tom', rotulo: 'Tomador' },
+    { chave: 'pres', rotulo: 'Prestador' }
+  ],
+  presumido: [
+    { chave: 'ent', rotulo: 'Entradas' },
+    { chave: 'sai', rotulo: 'Saídas' },
+    { chave: 'nfce', rotulo: 'NFC-e' },
+    { chave: 'tom', rotulo: 'Tomados' },
+    { chave: 'pres', rotulo: 'Prestados' }
+  ]
+};
+// Padrões da criação, confirmados na contagem dos dados migrados: a
+// maioria das empresas usa Entradas, Saídas, Tomador e Prestador; COM
+// SUB só em 5/77 e NFC-e só em 12/77; CTE só em 8/77 (por isso vem
+// desmarcado, diferente do MODELO — que tem a coluna mas quase ninguém
+// usa). No Presumido, Tomados/Prestados vêm marcados porque são colunas
+// padrão da aba (o histórico 2027 ainda não foi preenchido, mas a fonte
+// 2026 os tem); NFC-e em 0/17, desmarcado.
+const MODULOS_PADRAO = {
+  simples: { ent: true, sai: true, sai2: false, nfce: false, cte: false, tom: true, pres: true },
+  presumido: { ent: true, sai: true, nfce: false, tom: true, pres: true }
+};
+const moduloAtivo = ch => !E || !E.modulos ? true : !!E.modulos[ch];
+// Uso do módulo no ano de trabalho (E.meses, 12 meses): quantos meses
+// têm valor (não-branco, não-X). Base da sugestão do editor de módulos.
+// O ano (e não a janela do carrossel) é o mesmo critério da regra do
+// all-X: um módulo com valor em janeiro mas X de junho em diante continua
+// sendo da empresa — a janela de 12 meses do carrossel, que cruza dois
+// anos, o marcaria como sem uso.
+const CAMPO_MODULO = { ent: 'ent', sai: 'sai', sai2: 'sai2', nfce: 'nfce', cte: 'cte', tom: 'tom', pres: 'pres' };
+function usoModulo(ch) {
+  const campo = CAMPO_MODULO[ch];
+  let n = 0;
+  (E.meses || []).forEach((l, i) => {
+    // No Simples, o NFC-e não vai em E.meses: ele vive em E.nfce.
+    let v = l[campo];
+    if (ch === 'nfce' && E.regime === 'simples') v = (E.nfce || [])[i];
+    const s = String(v == null ? '' : v).trim().toUpperCase();
+    if (s !== '' && s !== 'X') n++;
+  });
+  return { n: n, total: 12 };
+}
 // B4: guarda de concorrência — cada pedido de empresa ganha um número de
 // sequência; respostas de pedidos antigos são ignoradas.
 let seqEmpresa = 0, carregandoEmpresa = false;
@@ -313,14 +370,28 @@ function abrirNova() {
     <div class="g2"><label>Código<input type="text" id="nCod" value="${prox}" autocomplete="off"></label>
       <label>CNPJ<input type="text" id="nCnpj" placeholder="Somente números" autocomplete="off"></label></div>
     <label>Nome da empresa<input type="text" id="nNome" autocomplete="off"></label>
-    <label>Regime<select id="nRegime"><option value="simples">Simples Nacional</option><option value="presumido">Lucro Presumido</option></select></label>
+    <label>Regime<select id="nRegime"><option value="simples"${regime === 'simples' ? ' selected' : ''}>Simples Nacional</option><option value="presumido"${regime === 'presumido' ? ' selected' : ''}>Lucro Presumido</option></select></label>
+    <fieldset><legend>Módulos</legend><div class="ops" id="nMods"></div><p class="st" style="margin:0 0 4px">Só os módulos marcados aparecem na tela da empresa. Dá para mudar depois na engrenagem ⚙ da página da empresa.</p></fieldset>
     <label>Observações (usuário, senha…)<textarea id="nObs" rows="3"></textarea></label>
     <div class="dir"><button class="btn" id="nCan">Cancelar</button><button class="btn pri" id="nOk">Criar empresa</button></div></div>`;
   $('modal').className = 'on';
   $('nNome').focus();
+  // Módulos da criação: a lista troca com o regime, com os padrões
+  // pré-marcados.
+  const renderModsNova = () => {
+    const reg = $('nRegime').value === 'presumido' ? 'presumido' : 'simples';
+    const pad = MODULOS_PADRAO[reg];
+    const el = $('nMods');
+    if (!el) return;
+    el.innerHTML = MODULOS[reg].map(m => `<label class="op"><input type="checkbox" data-mod="${m.chave}" ${pad[m.chave] ? 'checked' : ''}> ${esc(m.rotulo)}</label>`).join('');
+  };
+  $('nRegime').onchange = renderModsNova;
+  renderModsNova();
   $('nCan').onclick = () => { $('modal').className = ''; };
   $('nOk').onclick = () => {
     const d = { cod: $('nCod').value.trim(), nome: $('nNome').value.trim(), cnpj: $('nCnpj').value, regime: $('nRegime').value, obs: $('nObs').value };
+    d.modulos = {};
+    document.querySelectorAll('#nMods [data-mod]').forEach(cb => { d.modulos[cb.dataset.mod] = cb.checked; });
     if (!/^\d+$/.test(d.cod)) return alert('Informe um código numérico.');
     if (!d.nome) return alert('Informe o nome da empresa.');
     $('nOk').disabled = true; $('nOk').textContent = 'Criando…';
@@ -362,9 +433,11 @@ function abrirEmpresa(a) {
 }
 function seletor() {
   const info = (E && E.aba === aba) ? `<span class="cod-empresa">${esc(E.cod)}</span><b class="nome-empresa">${esc(E.nome)}</b><span class="cnpj-empresa">${esc(E.cnpj)}</span>` : '';
+  // Engrenagem de módulos: só com empresa carregada, junto ao nome/código.
+  const engr = (E && E.aba === aba) ? `<button class="btn" id="engr" title="Editar módulos da empresa" aria-label="Editar módulos">⚙</button>` : '';
   return `<div class="linha cab-topo">
     <button class="btn" id="ant" aria-label="Empresa anterior">‹</button>
-    ${info}
+    ${info}${engr}
     <input type="text" id="sel" list="lista" placeholder="Digite o nome ou código da empresa" autocomplete="off">
     <datalist id="lista">${D.empresas.map(e => `<option value="${esc(rotulo(e))}">`).join('')}</datalist>
     <button class="btn" id="prox" aria-label="Próxima empresa">›</button></div>`;
@@ -382,6 +455,46 @@ function ligarSeletor() {
   };
   $('ant').onclick = () => idx > 0 && abrirEmpresa(D.empresas[idx - 1].aba);
   $('prox').onclick = () => idx >= 0 && idx < D.empresas.length - 1 && abrirEmpresa(D.empresas[idx + 1].aba);
+  const eg = $('engr');
+  if (eg) eg.onclick = () => abrirModulos();
+}
+/* ---------- Editor de módulos (engrenagem) ————— */
+// Abre o editor de módulos da empresa atual. Sem config, as caixas já
+// vêm marcadas pela sugestão dos dados (módulo com valor na janela vem
+// marcado; só-X vem desmarcado); com config, vêm como a config atual,
+// e a dica de uso mostra se vale a pena mudar.
+function abrirModulos() {
+  if (!E || E.aba !== aba) return;
+  if (mudancasFn && mudancasFn() && !confirm('Há valores sem salvar. Abrir os módulos mesmo assim?')) return;
+  const reg = E.regime || regime;
+  const lista = MODULOS[reg];
+  const temCfg = !!(E.temConfig && E.modulos);
+  const itens = lista.map(m => {
+    const uso = usoModulo(m.chave);
+    const marcado = temCfg && m.chave in E.modulos ? !!E.modulos[m.chave] : uso.n > 0;
+    const dica = uso.n > 0 ? `com valores em ${uso.n} de ${uso.total} meses` : 'só X o ano todo';
+    return `<label class="mod"><input type="checkbox" data-mod="${m.chave}" ${marcado ? 'checked' : ''}><span><b>${esc(m.rotulo)}</b><small>${dica}</small></span></label>`;
+  }).join('');
+  $('modal').innerHTML = `<div class="caixa" role="dialog" aria-modal="true" aria-label="Módulos da empresa">
+    <h3>Módulos — ${esc(E.cod)} · ${esc(E.nome)}</h3>
+    <p class="st" style="margin:0 0 10px">Desmarque o que a empresa não tem: some da tabela e do formulário, e as células em branco na planilha viram X. Os valores já lançados nunca são apagados — se o módulo voltar, eles reaparecem.</p>
+    <fieldset><legend>${reg === 'presumido' ? 'Lucro Presumido' : 'Simples Nacional'}</legend>${itens}</fieldset>
+    <div class="dir"><button class="btn" id="mCan">Cancelar</button><button class="btn pri" id="mOk">Salvar módulos</button></div></div>`;
+  $('modal').className = 'on';
+  $('mCan').onclick = () => { $('modal').className = ''; };
+  $('mOk').onclick = () => {
+    const mods = {};
+    document.querySelectorAll('#modal [data-mod]').forEach(cb => { mods[cb.dataset.mod] = cb.checked; });
+    $('mOk').disabled = true; $('mOk').textContent = 'Salvando…';
+    google.script.run.withSuccessHandler(() => {
+      $('modal').className = '';
+      // Recarrega a empresa (módulos, ativos e histórico novos) e
+      // re-renderiza: histórico + formulário passam a mostrar só os ativos.
+      google.script.run.withSuccessHandler(e => {
+        if (pagina === 'empresa' && E && E.aba === aba) { E = e; render(); aviso('Módulos salvos'); }
+      }).withFailureHandler(e => erro(e)).getEmpresa(aba, regime);
+    }).withFailureHandler(e => { $('mOk').disabled = false; $('mOk').textContent = 'Salvar módulos'; erro(e); }).salvarModulos(E.cod, reg, mods);
+  };
 }
 function pill(v) { return vazio(v) ? '' : `<span class="chip">${esc(v)}</span>`; }
 // Módulos da 182: cada componente tem sua alíquota ao lado. A alíquota
@@ -440,12 +553,14 @@ function mesesJanela() {
 const temValorWin = arr => arr.some(x => { const s = String(x == null ? '' : x).trim().toUpperCase(); return s !== '' && s !== 'X'; });
 // Extras (COM SUB) da tabela de histórico: os do ano atual, com os
 // valores reindexados para a janela; se o ano atual não tem COM SUB mas
-// a janela tem, entra um sintético com os valores da janela.
+// a janela tem, entra um sintético com os valores da janela. Com config
+// de módulos, o COM SUB vem do backend (E.extras) e nada de sintético:
+// a config é que decide.
 function extrasTab(linhas) {
   const ex = (E.extras || []).map(x => Object.assign({}, x, {
     valores: x.chave === 'sai2' ? linhas.map(l => l.sai2) : x.valores,
     aliqVal: x.chave === 'sai2' ? linhas.map(l => l.aliqSai2) : x.aliqVal }));
-  if (!ex.some(x => x.chave === 'sai2') && temValorWin(linhas.map(l => l.sai2))) {
+  if (!E.temConfig && !ex.some(x => x.chave === 'sai2') && temValorWin(linhas.map(l => l.sai2))) {
     ex.push({ rotulo: 'NFe saída COM SUB', grupo: 'nf', chave: 'sai2', valores: linhas.map(l => l.sai2), aliqVal: linhas.map(l => l.aliqSai2) });
   }
   return ex;
@@ -453,23 +568,87 @@ function extrasTab(linhas) {
 // Versões da janela para os testes de coluna da tabela (a janela, não só
 // o ano atual, decide se a coluna aparece — senão a linha e o cabeçalho
 // discordam). O formulário continua usando as versões do ano atual.
-const mostraAliqExWin = (x, l) => x.chave !== 'extra' || (l.aliqSai2 || 0) !== (l.aliq || 0);
+// Com config de módulos, a config é que decide (um módulo desativado
+// some da tela mesmo com valores antigos na janela).
 const mostraAliqExTab = (x, linhas) => x.chave !== 'extra' || linhas.some(l => (l.aliqSai2 || 0) !== (l.aliq || 0));
-const difAliqCteTab = linhas => linhas.some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
-const difAliqNfceTab = linhas => linhas.some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
-const temNfceTab = linhas => temNfce() || temValorWin(linhas.map(l => l.nfce));
-function linhaTab(l, i, ctx) {
+const difAliqCteTab = linhas => moduloAtivo('cte') && linhas.some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
+const difAliqNfceTab = linhas => moduloAtivo('nfce') && linhas.some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
+const temNfceTab = linhas => temNfce() || (!E.temConfig && temValorWin(linhas.map(l => l.nfce)));
+// Célula da tabela de histórico do Simples para uma coluna da grade.
+// A ordem das células é a mesma das colunas (colunasSimples) — tabela,
+// formulário e cabeçalho nunca discordam.
+function celulaTabSimples(ch, l, i, ctx) {
   const m = dinheiro;
-  const ex = ctx.ex || [];
-  const exNf = ex.filter(x => (x.grupo || 'nf') === 'nf').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqExWin(x, l) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
-  const exNfs = ex.filter(x => x.grupo === 'nfs').map(x => `<td>${m(x.valores[i])}</td>${mostraAliqExWin(x, l) ? `<td>${pct(x.aliqVal[i])}</td>` : ''}`).join('');
+  if (ch === 'mes') return `<td>${l.ano} ${MESES[l.mes]}</td>`;
+  if (ch === 'ent') return `<td>${m(l.ent)}</td>`;
+  if (ch === 'sai') return `<td>${m(l.sai)}</td>`;
+  if (ch === 'aliq') return `<td>${pct(l.aliq)}</td>`;
+  if (ch.indexOf('ex:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(3)); return `<td>${m(x ? x.valores[i] : '')}</td>`; }
+  if (ch.indexOf('exaliq:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(7)); return `<td>${pct(x ? x.aliqVal[i] : '')}</td>`; }
+  if (ch === 'nfce') return `<td>${m(l.nfce)}</td>`;
+  if (ch === 'aliqnfce') return `<td>${pct(l.aliqnfce)}</td>`;
+  if (ch === 'cte') return `<td>${m(l.cte)}</td>`;
+  if (ch === 'aliqcte') return `<td>${pct(l.aliqcte)}</td>`;
+  if (ch === 'tom') return `<td>${m(l.tom)}</td>`;
+  if (ch === 'pres') return `<td>${m(l.pres)}</td>`;
+  if (ch === 'aliqs') return `<td>${pct(l.aliqs)}</td>`;
+  if (ch === 'simples') return `<td>${m(l.simples)}</td>`;
+  if (ch === 'reinf') return `<td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td>`;
+  if (ch === 'pgdas') return `<td>${pill(l.pgdas)}</td>`;
+  if (ch === 'sint') return `<td>${pill(l.sint)}</td>`;
+  return '<td></td>';
+}
+function linhaTab(l, i, ctx, cols) {
   // Mês concluído (PGDAS e Sintegra preenchidos, com FEITO, ZERADO, X ou NT):
   // a linha fica cinza claro, inclusive a do mês atual.
   const feito = !vazio(l.pgdas) && !vazio(l.sint);
   // O mês selecionado não é linha da tabela: ele é o formulário do mês a
   // fazer, no meio do conjunto — aqui só resta a marca de concluído.
   const cls = feito ? 'feito' : '';
-  return `<tr class="${cls}"><td>${l.ano} ${MESES[l.mes]}</td><td>${m(l.ent)}</td><td>${m(l.sai)}</td><td>${pct(l.aliq)}</td>${exNf}${ctx.nfce ? `<td>${m(l.nfce)}</td>` : ''}${ctx.nfce && ctx.aliqNfce ? `<td>${pct(l.aliqnfce)}</td>` : ''}<td>${m(l.cte)}</td>${ctx.aliqCte ? `<td>${pct(l.aliqcte)}</td>` : ''}<td>${m(l.tom)}</td><td>${m(l.pres)}</td>${exNfs}<td>${pct(l.aliqs)}</td><td>${m(l.simples)}</td><td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td><td>${pill(l.pgdas)}</td><td>${pill(l.sint)}</td></tr>`;
+  return `<tr class="${cls}">${cols.map(c => celulaTabSimples(c.ch, l, i, ctx)).join('')}</tr>`;
+}
+// Rótulo de uma coluna da grade para o cabeçalho da tabela.
+function rotuloColSimples(ch, ctx) {
+  if (ch === 'mes') return 'Mês';
+  if (ch === 'ent') return 'Entradas';
+  if (ch === 'sai') return (ctx.ex || []).some(x => x.chave === 'sai2') ? esc(E.rotSai || 'Saídas') : 'Saídas';
+  if (ch === 'aliq') return 'Alíq.';
+  if (ch.indexOf('ex:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(3)); return x ? esc(x.rotulo) : ''; }
+  if (ch.indexOf('exaliq:') === 0) return 'Alíq.';
+  if (ch === 'nfce') return 'Saída NFC-e';
+  if (ch === 'aliqnfce') return 'Alíq. NFC-e';
+  if (ch === 'cte') return 'CTE / Recibo';
+  if (ch === 'aliqcte') return 'Alíq.';
+  if (ch === 'tom') return 'Tomador';
+  if (ch === 'pres') return 'Prestador';
+  if (ch === 'aliqs') return 'Alíq. NFS-e';
+  if (ch === 'simples') return 'Simples';
+  if (ch === 'reinf') return 'REINF';
+  if (ch === 'pgdas') return 'PGDAS';
+  if (ch === 'sint') return 'Sintegra';
+  return '';
+}
+// Cabeçalho da tabela de histórico do Simples, derivado da mesma grade
+// de colunas: os grupos NF-e/NFS-e ganham uma célula com colspan, as
+// colunas soltas ganham rowspan=2. Só a tabela de cima (comCab) tem
+// cabeçalho; a dos meses próximos é só as linhas de dados.
+function cabecalhoSimples(cols, ctx) {
+  let r1 = '', r2 = '';
+  let i = 0;
+  while (i < cols.length) {
+    const g = cols[i].grupo;
+    if (g === 'nfe' || g === 'nfs') {
+      let j = i;
+      while (j < cols.length && cols[j].grupo === g) j++;
+      r1 += `<th colspan="${j - i}" class="g ${g}">${g === 'nfe' ? 'NF-e' : 'NFS-e'}</th>`;
+      for (let k = i; k < j; k++) r2 += `<th class="g ${g}">${rotuloColSimples(cols[k].ch, ctx)}</th>`;
+      i = j;
+    } else {
+      r1 += `<th rowspan="2">${rotuloColSimples(cols[i].ch, ctx)}</th>`;
+      i++;
+    }
+  }
+  return r2 ? `<tr>${r1}</tr><tr>${r2}</tr>` : `<tr>${r1}</tr>`;
 }
 // Grade de colunas do conjunto (carrossel): a tabela de cima, o
 // formulário central e a tabela de baixo usam a MESMA grade — cada coluna
@@ -486,23 +665,28 @@ const gradeStyle = cols => cols.map(c => c.pct + '%').join(' ');
 // Colunas do Simples, na mesma ordem das células da tabela (linhaTab):
 // Mês, Entradas, Saídas, Alíq., extras NF-e, NFC-e, Alíq. NFC-e, CTE,
 // Alíq. CTE, Tomador, Prestador, extras NFS-e, Alíq. NFS-e, Simples,
-// REINF, PGDAS, Sintegra.
+// REINF, PGDAS, Sintegra. Módulo desativado na config some da grade
+// (tabela e formulário); a alíquota acompanha o seu módulo.
 function colunasSimples(ctx) {
-  const cols = [{ ch: 'mes', peso: 11 }, { ch: 'ent', grupo: 'nfe', peso: 8 }, { ch: 'sai', grupo: 'nfe', peso: 8 }, { ch: 'aliq', grupo: 'nfe', peso: 6 }];
+  const cols = [{ ch: 'mes', peso: 11 }];
+  if (moduloAtivo('ent')) cols.push({ ch: 'ent', grupo: 'nfe', peso: 8 });
+  if (moduloAtivo('sai')) cols.push({ ch: 'sai', grupo: 'nfe', peso: 8 }, { ch: 'aliq', grupo: 'nfe', peso: 6 });
   (ctx.ex || []).filter(x => (x.grupo || 'nf') === 'nf').forEach(x => {
     cols.push({ ch: 'ex:' + x.chave, grupo: 'nfe', peso: 9 });
     if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'nfe', peso: 6 });
   });
   if (ctx.nfce) cols.push({ ch: 'nfce', peso: 9 });
   if (ctx.nfce && ctx.aliqNfce) cols.push({ ch: 'aliqnfce', peso: 6 });
-  cols.push({ ch: 'cte', peso: 10 });
+  if (moduloAtivo('cte')) cols.push({ ch: 'cte', peso: 10 });
   if (ctx.aliqCte) cols.push({ ch: 'aliqcte', peso: 6 });
-  cols.push({ ch: 'tom', grupo: 'nfs', peso: 8 }, { ch: 'pres', grupo: 'nfs', peso: 10 });
+  if (moduloAtivo('tom')) cols.push({ ch: 'tom', grupo: 'nfs', peso: 8 });
+  if (moduloAtivo('pres')) cols.push({ ch: 'pres', grupo: 'nfs', peso: 10 });
   (ctx.ex || []).filter(x => x.grupo === 'nfs').forEach(x => {
     cols.push({ ch: 'ex:' + x.chave, grupo: 'nfs', peso: 9 });
     if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'nfs', peso: 6 });
   });
-  cols.push({ ch: 'aliqs', peso: 7 }, { ch: 'simples', peso: 9 }, { ch: 'reinf', peso: 7 }, { ch: 'pgdas', peso: 8 }, { ch: 'sint', peso: 8 });
+  if (moduloAtivo('pres')) cols.push({ ch: 'aliqs', peso: 7 });
+  cols.push({ ch: 'simples', peso: 9 }, { ch: 'reinf', peso: 7 }, { ch: 'pgdas', peso: 8 }, { ch: 'sint', peso: 8 });
   return gradeCols(cols);
 }
 // Tabela de histórico para um trecho da janela (linhas dadas, com o índice
@@ -512,18 +696,10 @@ function colunasSimples(ctx) {
 // tabela dos meses próximos (embaixo) é só as linhas de dados, com as
 // mesmas colunas e larguras da de cima (o <colgroup> é o mesmo).
 const tabelaHtml = (linhas, ctx, ini, comCab) => {
-  const ex = ctx.ex;
-  const exNf = ex.filter(x => (x.grupo || 'nf') === 'nf');
-  const exNfs = ex.filter(x => x.grupo === 'nfs');
-  const exNfTh = exNf.map(x => `<th class="g nfe">${esc(x.rotulo)}</th>${mostraAliqExTab(x, ctx.win) ? '<th class="g nfe">Alíq.</th>' : ''}`).join('');
-  const exNfsTh = exNfs.map(x => `<th class="g nfs">${esc(x.rotulo)}</th>${mostraAliqExTab(x, ctx.win) ? '<th class="g nfs">Alíq.</th>' : ''}`).join('');
-  const nNf = 3 + exNf.reduce((s, x) => s + (mostraAliqExTab(x, ctx.win) ? 2 : 1), 0); // Entradas, Saídas, Alíq. + extras
-  const nNfs = 2 + exNfs.reduce((s, x) => s + (mostraAliqExTab(x, ctx.win) ? 2 : 1), 0); // Tomador, Prestador + extras
-  const sai2 = ex.some(x => x.chave === 'sai2');
-  const cab = comCab === false ? '' : `<tr><th rowspan="2">Mês</th><th colspan="${nNf}" class="g nfe">NF-e</th>${ctx.nfce ? '<th rowspan="2">Saída NFC-e</th>' : ''}${ctx.nfce && ctx.aliqNfce ? '<th rowspan="2">Alíq. NFC-e</th>' : ''}<th rowspan="2">CTE / Recibo</th>${ctx.aliqCte ? '<th rowspan="2">Alíq.</th>' : ''}<th colspan="${nNfs}" class="g nfs">NFS-e</th><th rowspan="2">Alíq. NFS-e</th><th rowspan="2">Simples</th><th rowspan="2">REINF</th><th rowspan="2">PGDAS</th><th rowspan="2">Sintegra</th></tr>
-  <tr><th class="g nfe">Entradas</th><th class="g nfe">${sai2 ? esc(E.rotSai || 'Saídas') : 'Saídas'}</th><th class="g nfe">Alíq.</th>${exNfTh}<th class="g nfs">Tomador</th><th class="g nfs">Prestador</th>${exNfsTh}</tr>`;
-  return `<table>${colgroupHtml(colunasSimples(ctx))}${cab}
-  ${linhas.map((l, i) => linhaTab(l, ini + i, ctx)).join('')}</table>`;
+  const cols = colunasSimples(ctx);
+  const cab = comCab === false ? '' : cabecalhoSimples(cols, ctx);
+  return `<table>${colgroupHtml(cols)}${cab}
+  ${linhas.map((l, i) => linhaTab(l, ini + i, ctx, cols)).join('')}</table>`;
 };
 // Contexto do histórico (janela inteira — os dois trechos usam as mesmas
 // colunas) e os dois trechos: 5 meses antes e 6 meses depois do selecionado.
@@ -630,6 +806,13 @@ function renderEmpresa() {
   (E.extras || []).forEach((x, i) => { IDS['ex' + i] = 'fex' + i; ID2K['fex' + i] = 'ex' + i; ROTULO_CAMPO['ex' + i] = x.rotulo; if (mostraAliqEx(x)) { IDS['exaliq' + i] = 'fexaliq' + i; ID2K['fexaliq' + i] = 'exaliq' + i; ROTULO_CAMPO['exaliq' + i] = 'Alíquota ' + x.rotulo; } });
   if (difAliqCte()) { IDS['aliqcte'] = 'faliqcte'; ID2K['faliqcte'] = 'aliqcte'; ROTULO_CAMPO['aliqcte'] = 'Alíquota CTE'; }
   if (difAliqNfce()) { IDS['aliqnfce'] = 'faliqnfce'; ID2K['faliqnfce'] = 'aliqnfce'; ROTULO_CAMPO['aliqnfce'] = 'Alíquota NFC-e'; }
+  // Módulos desativados saem do IDS: não são lidos nem salvos (o cálculo
+  // os trata como 0, como o X).
+  const MODULO_CAMPO = { ent: ['ent'], sai: ['sai', 'aliq'], sai2: ['ex0', 'exaliq0'], nfce: ['nfce', 'aliqnfce'], cte: ['cte', 'aliqcte'], tom: ['tom'], pres: ['pres', 'aliqs'] };
+  Object.keys(MODULO_CAMPO).forEach(m => {
+    if (moduloAtivo(m)) return;
+    MODULO_CAMPO[m].forEach(k => { if (IDS[k]) { delete ID2K[IDS[k]]; delete ROTULO_CAMPO[k]; delete IDS[k]; } });
+  });
   $('tela').innerHTML = seletor() + `
     <div class="painel" id="tabAntes">${tabelaAntesHtml()}</div>
     <div class="painel central" id="painelForm"><div class="cab"><span id="st" class="st"></span></div>
@@ -787,21 +970,32 @@ function renderEmpresa() {
 // (o formulário tem bola + campo); os valores, de menos — autorizado
 // pelo Mano (deixar algo menor ou maior para alinhar).
 function colunasPres() {
-  return gradeCols([
+  const todas = [
     { ch: 'mes', peso: 8 }, { ch: 'ent', peso: 6.5 }, { ch: 'sai', peso: 6.5 },
     { ch: 'nfce', peso: 6.5 }, { ch: 'tom', peso: 6.5 }, { ch: 'pres', peso: 6.5 },
     { ch: 'icms', peso: 6 }, { ch: 'ibs', peso: 6 }, { ch: 'cbs', peso: 6 },
     { ch: 'ir', peso: 6 }, { ch: 'csll', peso: 6 },
     { ch: 'dime', peso: 7 }, { ch: 'sped', peso: 7 }, { ch: 'efd', peso: 7 },
-    { ch: 'ircsll', peso: 7 }, { ch: 'mit', peso: 7 }]);
+    { ch: 'ircsll', peso: 7 }, { ch: 'mit', peso: 7 }];
+  // Módulos de valor: só os ativos entram na grade (tabela e formulário).
+  const lista = todas.filter(c => ['ent', 'sai', 'nfce', 'tom', 'pres'].indexOf(c.ch) < 0 || moduloAtivo(c.ch));
+  return gradeCols(lista);
+}
+const ROTULO_PRES = { mes: 'Mês', ent: 'Entradas', sai: 'Saídas', nfce: 'NFC-e', tom: 'Tomados', pres: 'Prestados', icms: 'Icms', ibs: 'Ibs', cbs: 'Cbs', ir: 'IR', csll: 'CSLL', dime: 'DIME', sped: 'SPED', efd: 'EFD', ircsll: 'IR/CSLL', mit: 'MIT' };
+function celulaTabPres(ch, l) {
+  if (ch === 'mes') return `<td>${l.ano} ${MESES[l.mes]}</td>`;
+  if (ch === 'dime' || ch === 'sped' || ch === 'efd' || ch === 'ircsll' || ch === 'mit') return `<td>${pill(l[ch])}</td>`;
+  return `<td>${dinheiro(l[ch])}</td>`;
 }
 // Tabela de histórico do Presumido para um trecho da janela. O mês
 // selecionado não entra aqui: ele é o formulário, no meio do conjunto.
 // Só a tabela de cima (comCab) tem o cabeçalho; a dos meses próximos é
 // só as linhas de dados, com as mesmas colunas e larguras (o <colgroup>
 // é o mesmo).
-const tabelaPresHtml = (linhas, comCab) => `<table>${colgroupHtml(colunasPres())}${comCab === false ? '' : `
-  <tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>NFC-e</th><th>Tomados</th><th>Prestados</th><th>Icms</th><th>Ibs</th><th>Cbs</th><th>IR</th><th>CSLL</th><th>DIME</th><th>SPED</th><th>EFD</th><th>IR/CSLL</th><th>MIT</th></tr>`}
+const tabelaPresHtml = (linhas, comCab) => {
+  const cols = colunasPres();
+  return `<table>${colgroupHtml(cols)}${comCab === false ? '' : `
+  <tr>${cols.map(c => `<th>${ROTULO_PRES[c.ch]}</th>`).join('')}</tr>`}
   ${linhas.map(l => {
     // Mês concluído (os 5 status preenchidos): linha cinza claro,
     // inclusive a do mês atual — vale X e FEITO.
@@ -809,8 +1003,9 @@ const tabelaPresHtml = (linhas, comCab) => `<table>${colgroupHtml(colunasPres())
     // O mês selecionado não é linha da tabela: ele é o formulário do mês a
     // fazer, no meio do conjunto — aqui só resta a marca de concluído.
     const cls = feito ? 'feito' : '';
-    return `<tr class="${cls}"><td>${l.ano} ${MESES[l.mes]}</td><td>${dinheiro(l.ent)}</td><td>${dinheiro(l.sai)}</td><td>${dinheiro(l.nfce)}</td><td>${dinheiro(l.tom)}</td><td>${dinheiro(l.pres)}</td><td>${dinheiro(l.icms)}</td><td>${dinheiro(l.ibs)}</td><td>${dinheiro(l.cbs)}</td><td>${dinheiro(l.ir)}</td><td>${dinheiro(l.csll)}</td><td>${pill(l.dime)}</td><td>${pill(l.sped)}</td><td>${pill(l.efd)}</td><td>${pill(l.ircsll)}</td><td>${pill(l.mit)}</td></tr>`;
+    return `<tr class="${cls}">${cols.map(c => celulaTabPres(c.ch, l)).join('')}</tr>`;
   }).join('')}</table>`;
+};
 const tabelaPresAntesHtml = () => tabelaPresHtml(mesesJanela().slice(0, 5), true);
 const tabelaPresDepoisHtml = () => tabelaPresHtml(mesesJanela().slice(6), false);
 // Célula do formulário central do Presumido para uma coluna da grade.
@@ -849,6 +1044,12 @@ function renderEmpresaPres() {
     return ligarSeletor();
   }
   resetIDS(IDS_PRES);
+  // Módulos desativados saem do IDS: não são lidos nem salvos (o cálculo
+  // os trata como 0, como o X).
+  ['ent', 'sai', 'nfce', 'tom', 'pres'].forEach(k => {
+    if (moduloAtivo(k) || !IDS[k]) return;
+    delete ID2K[IDS[k]]; delete ROTULO_CAMPO[k]; delete IDS[k];
+  });
   // IR/CSLL só existem nos trimestres (mar, jun, set, dez); nos outros
   // meses o valor é '---' e o status é X.
   const trim = [2, 5, 8, 11].indexOf(mes) >= 0;
@@ -981,8 +1182,9 @@ function renderEmpresaPres() {
       let qSai = 0, qPres = 0;
       for (let m = ini3; m < ini3 + 3; m++) {
         const lm = E.meses[m];
-        qSai += m === mes ? sai : (typeof lm.sai === 'number' ? lm.sai : 0);
-        qPres += m === mes ? pres : (typeof lm.pres === 'number' ? lm.pres : 0);
+        // Módulo desativado entra como 0 na soma do trimestre.
+        qSai += m === mes ? sai : (moduloAtivo('sai') && typeof lm.sai === 'number' ? lm.sai : 0);
+        qPres += m === mes ? pres : (moduloAtivo('pres') && typeof lm.pres === 'number' ? lm.pres : 0);
       }
       const baseIR = qSai * 0.08 + qPres * presunc;
       c.ir = Math.round((baseIR * 0.15 + Math.max(0, baseIR - 60000) * 0.10) * 100) / 100;
@@ -992,8 +1194,10 @@ function renderEmpresaPres() {
     exibirCalc(c);
     return c;
   };
-  // Os 5 campos de valores preenchidos (número ou X): salva sozinho.
-  const valoresCompletos = () => ['ent', 'sai', 'nfce', 'tom', 'pres'].every(k => { const el = $(IDS[k]); return el && el.value.trim() !== ''; });
+  // Os campos de valores ATIVOS preenchidos (número ou X): salva sozinho.
+  // Módulo desativado não entra na conta — ex.: só ent/sai/tom → salva
+  // quando esses 3 estão preenchidos.
+  const valoresCompletos = () => ['ent', 'sai', 'nfce', 'tom', 'pres'].filter(k => IDS[k]).every(k => { const el = $(IDS[k]); return el && el.value.trim() !== ''; });
   // Parâmetros da empresa: salva ao sair do campo, igual à Cidade.
   const ligarParametros = () => {
     const mapa = { prIcms: 'icms', prIbs: 'ibs', prCbs: 'cbs', prPres: 'presuncao' };
