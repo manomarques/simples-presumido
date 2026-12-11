@@ -139,14 +139,18 @@
   .painel.central .form-grid .fg-cel[data-col="ircsll"] .cp input[type=text],
   .painel.central .form-grid .fg-cel[data-col="mit"] .cp input[type=text] { font-size:14px; padding:6px 3px; }
   /* Texto centralizado dentro dos campos do formulário central (valor,
-     alíquota e status) e no rótulo do mês — do Mês até o Sintegra/MIT,
-     nos dois regimes. Observações, Cidade/Procuração, busca e seletores
-     não centralizam. O Simples Nacional calculado continua à esquerda:
-     em negrito a 19px ele é mais largo que a coluna e, centralizado,
-     invadiria os campos vizinhos dos dois lados. */
+     alíquota e status), nos rótulos acima dos campos (curtos: "Simples",
+     "SEM SUB", "COM SUB", "%", "REINF"...) e no rótulo do mês — do Mês
+     até o Sintegra/MIT, nos dois regimes. Observações, Cidade/Procuração,
+     busca e seletores não centralizam. O Simples calculado também
+     centraliza: a coluna dele é mais larga (132px) e a fonte é 16px,
+     então "R$ 1.000.000,00" cabe inteiro sem invadir o REINF (na 182,
+     a empresa com mais campos, ele ficava cortado a 19px numa coluna
+     de valor comum). */
+  .form-grid .cp label { text-align:center; overflow:hidden; text-overflow:ellipsis; }
   .form-grid .cp input[type=text] { width:100%; text-align:center; }
   .form-grid .chk input[type=text] { flex:1; min-width:0; width:auto; }
-  .form-grid #simples { width:100%; min-width:0; }
+  .form-grid #simples { width:100%; min-width:0; justify-content:center; text-align:center; overflow:hidden; }
   .fg-mes { font-weight:800; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; }
   .fg-valor { font-weight:800; font-size:15px; min-height:32px; display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .painel.central .cp label { font-size:13px; }
@@ -154,7 +158,7 @@
   .painel.central .form-grid.simples-grid .cp input[type=text],
   .painel.central .form-grid.pres-grid .cp input[type=text] { padding:6px 4px; }
   .painel.central .bola { width:27px; height:27px; }
-  .painel.central #simples { font-size:19px; height:32px; }
+  .painel.central #simples { font-size:16px; height:32px; }
   .painel.central .st { font-size:15px; }
 
   /* Lançamento em uma linha só */
@@ -854,13 +858,17 @@ function linhaTab(l, i, ctx, cols) {
   const cls = feito ? 'feito' : '';
   return `<tr class="${cls}">${cols.map(c => celulaTabSimples(c.ch, l, i, ctx)).join('')}</tr>`;
 }
+// Rótulo curto para a grade (tabela e formulário): "NFe saída SEM SUB"
+// vira "SEM SUB" e "NFe saída COM SUB" vira "COM SUB" — o grupo NF-e
+// acima já diz o resto, e o rótulo longo truncava na coluna de valor.
+const rotCurto = rot => /SEM SUB/i.test(rot || '') ? 'SEM SUB' : (/COM SUB/i.test(rot || '') ? 'COM SUB' : (rot || ''));
 // Rótulo de uma coluna da grade para o cabeçalho da tabela.
 function rotuloColSimples(ch, ctx) {
   if (ch === 'mes') return 'Mês';
   if (ch === 'ent') return 'Entradas';
-  if (ch === 'sai') return (ctx.ex || []).some(x => x.chave === 'sai2') ? esc(E.rotSai || 'Saídas') : 'Saídas';
+  if (ch === 'sai') return (ctx.ex || []).some(x => x.chave === 'sai2') ? esc(rotCurto(E.rotSai || 'Saídas')) : 'Saídas';
   if (ch === 'aliq') return 'Alíq.';
-  if (ch.indexOf('ex:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(3)); return x ? esc(x.rotulo) : ''; }
+  if (ch.indexOf('ex:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(3)); return x ? esc(rotCurto(x.rotulo)) : ''; }
   if (ch.indexOf('exaliq:') === 0) return 'Alíq.';
   if (ch === 'nfce') return 'Saída NFC-e';
   if (ch === 'cte') return 'CTE / Recibo';
@@ -921,22 +929,28 @@ const gradeStyle = cols => cols.map(c => c.pct + '%').join(' ');
 // (tabela e formulário); a alíquota acompanha o seu módulo. Os grupos
 // são os 3 módulos: m1 (NF-e, azul), m2 (CTE, verde), m3 (NFS-e, bege).
 // Larguras (peso × 10 = largura mínima em px), medidas na Manrope:
-// TODAS as colunas de valor — Entradas, Saídas, extras, NFC-e, CTE,
-// Tomador, Prestador e o Simples calculado — têm o MESMO tamanho
-// (89px: "1000000" a 15px = 61px de texto e o maior valor real da
-// tabela, "R$ 813.021,59" a 12px = 75px, cabem sem quebrar). As de
-// alíquota têm 112px ("1,000000000" a 15px = 92px de texto, sem
-// truncar). Os campos finais de status (REINF, PGDAS e Sintegra — o
-// REINF é só "X" ou "FEITO") têm a largura da maior palavra de status,
-// "ZERADO" (54px a 14px): 97px = padding da célula (6) + círculo (25,
-// onde houver) + respiro (3) + campo de 63px, sem rolar; na tabela, o
-// chip "ZERADO" cabe com o respiro normal da célula. Na configuração
-// do print (76, 13 colunas com a alíquota do CTE) o mínimo soma
-// 1.259px: numa tela de 13" (painel útil ~1.204–1.230px) rola uns
-// 30–55px na horizontal — os encaixes acima não deixam apertar mais
-// sem quebrar; em telas maiores a grade estica e sobra espaço.
+// as colunas de valor — Entradas, Saídas, extras, NFC-e, CTE, Tomador
+// e Prestador — têm o MESMO tamanho (89px: "1000000" a 15px = 61px de
+// texto e o maior valor real da tabela, "R$ 813.021,59" a 12px = 75px,
+// cabem sem quebrar). As de alíquota têm 112px ("1,000000000" a 15px
+// = 92px de texto, sem truncar). O Simples calculado é a exceção: a
+// coluna dele tem 132px e a fonte do formulário é 16px em negrito,
+// para "R$ 1.000.000,00" (~119px de texto) caber inteiro e
+// centralizado sem invadir o campo seguinte (na 182, com mais campos,
+// ele ficava cortado). Nos status finais, PGDAS e Sintegra têm 97px
+// = padding da célula (6) + círculo (25) + respiro (3) + campo de
+// 63px, onde "ZERADO" (54px a 14px, a maior palavra de status) cabe
+// sem rolar; o REINF não tem círculo, então a coluna dele é só
+// padding (6) + o mesmo campo de 63px = 69px — o campo fica do mesmo
+// tamanho do de PGDAS/Sintegra (antes ele ocupava a coluna inteira de
+// 97px e parecia gigantesco ao lado dos outros) e "FEITO"/"ZERADO"
+// continuam cabendo, na tabela inclusive (chip). Na configuração da
+// 76 (13 colunas com a alíquota do CTE) o mínimo soma ~1.274px: numa
+// tela de 13" (painel útil ~1.204–1.230px) rola um pouco na
+// horizontal — os encaixes acima não deixam apertar mais sem quebrar;
+// em telas maiores a grade estica e sobra espaço.
 function colunasSimples(ctx) {
-  const VALOR = 8.9, ALIQ = 11.2, STATUS = 9.7;
+  const VALOR = 8.9, ALIQ = 11.2, STATUS = 9.7, SIMPLES = 13.2, REINF = 6.9;
   const cols = [{ ch: 'mes', peso: 9.8 }];
   if (moduloAtivo('ent')) cols.push({ ch: 'ent', grupo: 'm1', peso: VALOR });
   if (moduloAtivo('sai')) cols.push({ ch: 'sai', grupo: 'm1', peso: VALOR }, { ch: 'aliq', grupo: 'm1', peso: ALIQ });
@@ -956,7 +970,7 @@ function colunasSimples(ctx) {
     if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'm3', peso: ALIQ });
   });
   if (moduloAtivo('pres')) cols.push({ ch: 'aliqs', grupo: 'm3', peso: ALIQ });
-  cols.push({ ch: 'simples', peso: VALOR }, { ch: 'reinf', peso: STATUS }, { ch: 'pgdas', peso: STATUS }, { ch: 'sint', peso: STATUS });
+  cols.push({ ch: 'simples', peso: SIMPLES }, { ch: 'reinf', peso: REINF }, { ch: 'pgdas', peso: STATUS }, { ch: 'sint', peso: STATUS });
   return gradeCols(cols, 10);
 }
 // Tabela de histórico para um trecho da janela (linhas dadas, com o índice
@@ -990,7 +1004,11 @@ function atualizarHistorico() {
 
 const off = id => E.ativos[ID2K[id]] === false;
 const cp = (id, rot) => `<div class="cp"><label for="${id}">${rot}</label><input type="text" id="${id}" autocomplete="off" ${off(id) ? 'disabled title="Esta empresa não tem essa coluna"' : ''}></div>`;
-const ck = k => { const o = off('f' + k) ? 'disabled' : ''; return `<div class="cp"><label for="f${k}">Situação</label><div class="chk"><input type="checkbox" class="bola" id="c${k}" ${o} aria-label="Marcar ${k} como feito"><input type="text" id="f${k}" class="curto" autocomplete="off" ${o}></div></div>`; };
+// Rótulo do campo de status é o nome dele (REINF/PGDAS/Sintegra no
+// Simples; DIME/SPED/EFD/IR-CSLL/MIT no Presumido), igual ao cabeçalho
+// da tabela — três "Situação" seguidos não identificavam nada.
+const ROTULO_STATUS = { pgdas: 'PGDAS', sint: 'Sintegra', dime: 'DIME', sped: 'SPED', efd: 'EFD', ircsll: 'IR/CSLL', mit: 'MIT' };
+const ck = k => { const o = off('f' + k) ? 'disabled' : ''; return `<div class="cp"><label for="f${k}">${ROTULO_STATUS[k] || 'Situação'}</label><div class="chk"><input type="checkbox" class="bola" id="c${k}" ${o} aria-label="Marcar ${k} como feito"><input type="text" id="f${k}" class="curto" autocomplete="off" ${o}></div></div>`; };
 const gr = (cls, titulo, corpo) => `<div class="grupo ${cls}"><div class="gt">${titulo}</div><div class="gi">${corpo}</div></div>`;
 // Célula do formulário central do Simples para uma coluna da grade
 // (colunasSimples). Quando o formulário não tem esse campo (ex.: a janela
@@ -1001,24 +1019,24 @@ const gr = (cls, titulo, corpo) => `<div class="grupo ${cls}"><div class="gt">${
 function celulaFormSimples(ch) {
   if (ch === 'mes') return `<div class="cp"><label>Mês</label><div class="fg-mes">${esc(MESES[mes])}</div></div>`;
   if (ch === 'ent') return cp('fent', 'Entradas');
-  if (ch === 'sai') return cp('fsai', temSai2() ? esc(E.rotSai || 'Saídas') : 'Saídas');
+  if (ch === 'sai') return cp('fsai', temSai2() ? esc(rotCurto(E.rotSai || 'Saídas')) : 'Saídas');
   if (ch === 'aliq') return cp('faliq', '%');
   if (ch.indexOf('ex:') === 0) {
     const fi = (E.extras || []).findIndex(x => x.chave === ch.slice(3));
-    return fi >= 0 ? cp('fex' + fi, 'Valor') : '';
+    return fi >= 0 ? cp('fex' + fi, esc(rotCurto((E.extras[fi] || {}).rotulo || 'Valor'))) : '';
   }
   if (ch.indexOf('exaliq:') === 0) {
     const fi = (E.extras || []).findIndex(x => x.chave === ch.slice(7));
-    return fi >= 0 && IDS['exaliq' + fi] ? cp('fexaliq' + fi, 'Alíquota %') : '';
+    return fi >= 0 && IDS['exaliq' + fi] ? cp('fexaliq' + fi, '%') : '';
   }
-  if (ch === 'nfce') return temNfce() ? cp('fnfce', 'Saída') : '';
-  if (ch === 'cte') return cp('fcte', 'Valor');
+  if (ch === 'nfce') return temNfce() ? cp('fnfce', 'NFC-e') : '';
+  if (ch === 'cte') return cp('fcte', 'CTE');
   if (ch === 'aliqcte') return difAliqCte() ? cp('faliqcte', '%') : '';
   if (ch === 'tom') return cp('ftom', 'Tomador');
   if (ch === 'pres') return cp('fpres', 'Prestador');
   if (ch === 'aliqs') return cp('faliqs', '%');
-  if (ch === 'simples') return `<div class="cp"><label>Simples Nacional</label><div id="simples" title="(Saída SEM SUB × alíquota) + (Saída COM SUB × alíquota) + (NFC-e × alíquota) + (CTE × alíquota) + (Prestador × alíquota NFS-e)">R$ 0,00</div></div>`;
-  if (ch === 'reinf') return cp('freinf', 'Situação');
+  if (ch === 'simples') return `<div class="cp"><label>Simples</label><div id="simples" title="Simples Nacional: (Saída SEM SUB × alíquota) + (Saída COM SUB × alíquota) + (NFC-e × alíquota) + (CTE × alíquota) + (Prestador × alíquota NFS-e)">R$ 0,00</div></div>`;
+  if (ch === 'reinf') return cp('freinf', 'REINF');
   if (ch === 'pgdas') return ck('pgdas');
   if (ch === 'sint') return ck('sint');
   return '';
@@ -1308,7 +1326,7 @@ function celulaFormPres(ch) {
   if (ch === 'mes') return `<div class="cp"><label>Mês</label><div class="fg-mes">${esc(MESES[mes])}</div></div>`;
   if (ch === 'ent') return cp('pfent', 'Entradas');
   if (ch === 'sai') return cp('pfsai', 'Saídas');
-  if (ch === 'nfce') return cp('pfnfce', 'Saída');
+  if (ch === 'nfce') return cp('pfnfce', 'NFC-e');
   if (ch === 'tom') return cp('pftom', 'Tomados');
   if (ch === 'pres') return cp('pfpres', 'Prestados');
   if (ch === 'icms') return `<div class="cp"><label>Icms</label><div class="fg-valor" id="calcIcms">…</div></div>`;
