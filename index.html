@@ -79,9 +79,12 @@
   td.simples-hist { font-weight:800; }
   /* Padding lateral menor no conjunto do Simples e do Presumido: devolve
      largura útil aos campos/valores (no Presumido, é o que permite o
-     status caber círculo + "ZERADO" sem espremer os valores). */
-  table.simples-hist th, table.simples-hist td,
-  table.pres-hist th, table.pres-hist td { padding-left:5px; padding-right:5px; }
+     status caber círculo + "ZERADO" sem espremer os valores). No Simples
+     são 4px (a coluna de alíquota do CTE, sempre visível com o módulo 2
+     ligado, pede o espaço). Texto centralizado em todas as colunas das
+     tabelas de histórico, do Mês até o Sintegra/MIT (pedido do Mano). */
+  table.simples-hist th, table.simples-hist td { padding-left:4px; padding-right:4px; text-align:center; }
+  table.pres-hist th, table.pres-hist td { padding-left:5px; padding-right:5px; text-align:center; }
   td { padding:4px 8px; border-bottom:1px solid #eef1f0; white-space:nowrap; }
   td .chip { display:inline-block; }
   tr.atual td { background:#fff4dd; font-weight:700; }
@@ -100,7 +103,8 @@
   .form-grid .fg-cel.fg-m1 { background:#dce9fa; }
   .form-grid .fg-cel.fg-m2 { background:#dff0df; }
   .form-grid .fg-cel.fg-m3 { background:#f5ead0; }
-  .form-grid.simples-grid .fg-cel, .form-grid.pres-grid .fg-cel { padding-left:5px; padding-right:5px; }
+  .form-grid.simples-grid .fg-cel { padding-left:4px; padding-right:4px; }
+  .form-grid.pres-grid .fg-cel { padding-left:5px; padding-right:5px; }
   /* Status finais dimensionados para "ZERADO" (a maior palavra): célula
      e campo um pouco mais enxutos e círculo de 25px, para a palavra
      caber inteira sem rolar dentro da coluna de 100px. */
@@ -134,11 +138,17 @@
   .painel.central .form-grid .fg-cel[data-col="efd"] .cp input[type=text],
   .painel.central .form-grid .fg-cel[data-col="ircsll"] .cp input[type=text],
   .painel.central .form-grid .fg-cel[data-col="mit"] .cp input[type=text] { font-size:14px; padding:6px 3px; }
-  .form-grid .cp input[type=text] { width:100%; }
+  /* Texto centralizado dentro dos campos do formulário central (valor,
+     alíquota e status) e no rótulo do mês — do Mês até o Sintegra/MIT,
+     nos dois regimes. Observações, Cidade/Procuração, busca e seletores
+     não centralizam. O Simples Nacional calculado continua à esquerda:
+     em negrito a 19px ele é mais largo que a coluna e, centralizado,
+     invadiria os campos vizinhos dos dois lados. */
+  .form-grid .cp input[type=text] { width:100%; text-align:center; }
   .form-grid .chk input[type=text] { flex:1; min-width:0; width:auto; }
   .form-grid #simples { width:100%; min-width:0; }
-  .fg-mes { font-weight:800; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .fg-valor { font-weight:800; font-size:15px; min-height:32px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fg-mes { font-weight:800; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; }
+  .fg-valor { font-weight:800; font-size:15px; min-height:32px; display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .painel.central .cp label { font-size:13px; }
   .painel.central .form-grid .cp input[type=text] { font-size:15px; padding:6px 7px; }
   .painel.central .form-grid.simples-grid .cp input[type=text],
@@ -703,11 +713,12 @@ function abrirModulos() {
 }
 function pill(v) { return vazio(v) ? '' : `<span class="chip">${esc(v)}</span>`; }
 // Módulos da 182: cada componente tem sua alíquota ao lado. A alíquota
-// do CTE só ganha coluna/campo próprio quando difere da alíquota da
-// saída em algum mês (no padrão são iguais). A alíquota de um extra
-// aparece quando o extra é 2ª saída/2º prestador, ou quando sua alíquota
-// difere da alíquota da saída (MAQ. na 101 usa a mesma, então não aparece).
-const difAliqCte = () => (E.meses || []).some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
+// do CTE/Recibo aparece SEMPRE que o módulo 2 está ligado (o módulo 2 é
+// "CTE + alíquota" — pedido do Mano; na 74/76 ela difere da alíquota da
+// saída na maioria dos meses e mesmo assim não aparecia). A alíquota de
+// um extra aparece quando o extra é 2ª saída/2º prestador, ou quando
+// sua alíquota difere da alíquota da saída (MAQ. na 101 usa a mesma,
+// então não aparece).
 // Alíquota do NFC-e só ganha coluna/campo próprio quando difere da
 // alíquota da saída em algum mês (no padrão são iguais).
 const difAliqNfce = () => (E.meses || []).some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
@@ -779,7 +790,6 @@ function extrasTab(linhas) {
 // null): valores antigos só na NFC-e não trazem a coluna de volta
 // (ex.: 82, só prestadora de serviço).
 const mostraAliqExTab = (x, linhas) => x.chave !== 'extra' || linhas.some(l => (l.aliqSai2 || 0) !== (l.aliq || 0));
-const difAliqCteTab = linhas => moduloAtivo('cte') && linhas.some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
 const difAliqNfceTab = linhas => moduloAtivo('nfce') && linhas.some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
 const temNfceTab = linhas => temNfce() || (!E.temConfig && varianteM1() !== null && temValorWin(linhas.map(l => l.nfce)));
 // Grupo de uma coluna da grade (para o matiz leve das células da tabela
@@ -812,7 +822,9 @@ function celulaTabSimples(ch, l, i, ctx) {
   if (ch === 'nfce') return td(m(l.nfce));
   if (ch === 'aliqnfce') return td(pct(l.aliqnfce));
   if (ch === 'cte') return td(m(l.cte));
-  if (ch === 'aliqcte') return td(pct(l.aliqcte));
+  // O histórico (backend) traz a alíquota do CTE como aliqCte; o
+  // fallback sem histórico usa E.meses, onde a chave é aliqcte.
+  if (ch === 'aliqcte') return td(pct(l.aliqCte != null ? l.aliqCte : l.aliqcte));
   if (ch === 'tom') return td(m(l.tom));
   if (ch === 'pres') return td(m(l.pres));
   if (ch === 'aliqs') return td(pct(l.aliqs));
@@ -877,7 +889,7 @@ function cabecalhoSimples(cols, ctx) {
 // tem um peso e o percentual é o peso sobre o total. Assim cada campo do
 // formulário fica verticalmente alinhado sob a sua coluna do título
 // superior, mesmo quando as colunas variam (COM SUB, alíquota de NFC-e
-// ou de CTE só quando diferem). O zoom é só tamanho: a grade é a mesma.
+// só quando difere). O zoom é só tamanho: a grade é a mesma.
 function gradeCols(cols, escala) {
   const tot = cols.reduce((s, c) => s + c.peso, 0);
   const grade = cols.map(c => ({ ch: c.ch, grupo: c.grupo || '', pct: +(c.peso / tot * 100).toFixed(3) }));
@@ -896,21 +908,23 @@ const gradeStyle = cols => cols.map(c => c.pct + '%').join(' ');
 // REINF, PGDAS, Sintegra. Módulo desativado na config some da grade
 // (tabela e formulário); a alíquota acompanha o seu módulo. Os grupos
 // são os 3 módulos: m1 (NF-e, azul), m2 (CTE, verde), m3 (NFS-e, bege).
-// Larguras (peso × 10 = largura mínima em px): TODAS as colunas de valor
-// — Entradas, Saídas, extras, NFC-e, CTE, Tomador, Prestador e o Simples
-// calculado — têm o MESMO tamanho (92px: cabe "1000000" no campo de 15px
-// e "R$ 1.000.000,00" na tabela de 12px, sem quebrar). As de alíquota
-// têm 118px (cabe "1,000000000", 11 caracteres, sem truncar). Os campos
-// finais de status (REINF, PGDAS e Sintegra — o REINF é só "X" ou
-// "FEITO") têm a largura da maior palavra de status, "ZERADO": 100px =
-// padding da célula (6) + círculo (25, onde houver) + respiro (3) +
-// campo de 66px ("ZERADO" a 14px + padding/borda 8), sem rolar; na
-// tabela, o chip "ZERADO" cabe com o respiro normal da célula. Na
-// configuração do print (12 colunas) o mínimo soma 1.186px e cabe na
-// tela de 13"; configurações com mais colunas rolam na horizontal em
-// vez de espremer os campos.
+// Larguras (peso × 10 = largura mínima em px), medidas na Manrope:
+// TODAS as colunas de valor — Entradas, Saídas, extras, NFC-e, CTE,
+// Tomador, Prestador e o Simples calculado — têm o MESMO tamanho
+// (89px: "1000000" a 15px = 61px de texto e o maior valor real da
+// tabela, "R$ 813.021,59" a 12px = 75px, cabem sem quebrar). As de
+// alíquota têm 112px ("1,000000000" a 15px = 92px de texto, sem
+// truncar). Os campos finais de status (REINF, PGDAS e Sintegra — o
+// REINF é só "X" ou "FEITO") têm a largura da maior palavra de status,
+// "ZERADO" (54px a 14px): 97px = padding da célula (6) + círculo (25,
+// onde houver) + respiro (3) + campo de 63px, sem rolar; na tabela, o
+// chip "ZERADO" cabe com o respiro normal da célula. Na configuração
+// do print (76, 13 colunas com a alíquota do CTE) o mínimo soma
+// 1.259px: numa tela de 13" (painel útil ~1.204–1.230px) rola uns
+// 30–55px na horizontal — os encaixes acima não deixam apertar mais
+// sem quebrar; em telas maiores a grade estica e sobra espaço.
 function colunasSimples(ctx) {
-  const VALOR = 9.2, ALIQ = 11.8, STATUS = 10;
+  const VALOR = 8.9, ALIQ = 11.2, STATUS = 9.7;
   const cols = [{ ch: 'mes', peso: 9.8 }];
   if (moduloAtivo('ent')) cols.push({ ch: 'ent', grupo: 'm1', peso: VALOR });
   if (moduloAtivo('sai')) cols.push({ ch: 'sai', grupo: 'm1', peso: VALOR }, { ch: 'aliq', grupo: 'm1', peso: ALIQ });
@@ -920,8 +934,9 @@ function colunasSimples(ctx) {
   });
   if (ctx.nfce) cols.push({ ch: 'nfce', grupo: 'm1', peso: VALOR });
   if (ctx.nfce && ctx.aliqNfce) cols.push({ ch: 'aliqnfce', grupo: 'm1', peso: ALIQ });
-  if (moduloAtivo('cte')) cols.push({ ch: 'cte', grupo: 'm2', peso: VALOR });
-  if (ctx.aliqCte) cols.push({ ch: 'aliqcte', grupo: 'm2', peso: ALIQ });
+  // Módulo 2 ligado: CTE e sua alíquota sempre juntos (o módulo 2 é
+  // "CTE + alíquota"), mesmo quando a alíquota é igual à da saída.
+  if (moduloAtivo('cte')) cols.push({ ch: 'cte', grupo: 'm2', peso: VALOR }, { ch: 'aliqcte', grupo: 'm2', peso: ALIQ });
   if (moduloAtivo('tom')) cols.push({ ch: 'tom', grupo: 'm3', peso: VALOR });
   if (moduloAtivo('pres')) cols.push({ ch: 'pres', grupo: 'm3', peso: VALOR });
   (ctx.ex || []).filter(x => x.grupo === 'nfs').forEach(x => {
@@ -948,7 +963,7 @@ const tabelaHtml = (linhas, ctx, ini, comCab) => {
 // colunas) e os dois trechos: 5 meses antes e 6 meses depois do selecionado.
 const ctxHistSimples = () => {
   const win = mesesJanela();
-  return { win: win, ex: extrasTab(win), nfce: temNfceTab(win), aliqNfce: difAliqNfceTab(win), aliqCte: difAliqCteTab(win) };
+  return { win: win, ex: extrasTab(win), nfce: temNfceTab(win), aliqNfce: difAliqNfceTab(win) };
 };
 const tabelaAntesHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(0, 5), c, 0, true); };
 const tabelaDepoisHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(6), c, 6, false); };
@@ -987,7 +1002,7 @@ function celulaFormSimples(ch) {
   if (ch === 'nfce') return temNfce() ? cp('fnfce', 'Saída') : '';
   if (ch === 'aliqnfce') return (temNfce() && difAliqNfce()) ? cp('faliqnfce', '%') : '';
   if (ch === 'cte') return cp('fcte', 'Valor');
-  if (ch === 'aliqcte') return difAliqCte() ? cp('faliqcte', '%') : '';
+  if (ch === 'aliqcte') return cp('faliqcte', '%');
   if (ch === 'tom') return cp('ftom', 'Tomador');
   if (ch === 'pres') return cp('fpres', 'Prestador');
   if (ch === 'aliqs') return cp('faliqs', '%');
@@ -1072,7 +1087,7 @@ function renderEmpresa() {
   // do ID2K para desativar campos de colunas só com X.
   resetIDS(IDS_SIMPLES);
   (E.extras || []).forEach((x, i) => { IDS['ex' + i] = 'fex' + i; ID2K['fex' + i] = 'ex' + i; ROTULO_CAMPO['ex' + i] = x.rotulo; if (mostraAliqEx(x)) { IDS['exaliq' + i] = 'fexaliq' + i; ID2K['fexaliq' + i] = 'exaliq' + i; ROTULO_CAMPO['exaliq' + i] = 'Alíquota ' + x.rotulo; } });
-  if (difAliqCte()) { IDS['aliqcte'] = 'faliqcte'; ID2K['faliqcte'] = 'aliqcte'; ROTULO_CAMPO['aliqcte'] = 'Alíquota CTE'; }
+  if (moduloAtivo('cte')) { IDS['aliqcte'] = 'faliqcte'; ID2K['faliqcte'] = 'aliqcte'; ROTULO_CAMPO['aliqcte'] = 'Alíquota CTE'; }
   if (difAliqNfce()) { IDS['aliqnfce'] = 'faliqnfce'; ID2K['faliqnfce'] = 'aliqnfce'; ROTULO_CAMPO['aliqnfce'] = 'Alíquota NFC-e'; }
   // Módulos desativados saem do IDS: não são lidos nem salvos (o cálculo
   // os trata como 0, como o X).
@@ -1093,8 +1108,8 @@ function renderEmpresa() {
 
   const l = E.meses[mes];
   // 2ª saída e 2º prestador agora têm campo próprio (como os extras NF-e);
-  // a alíquota do CTE pode ser diferente da alíquota da saída
-  // (ex.: 74, 76, 145, 182) e ganha campo próprio quando difere.
+  // a alíquota do CTE/Recibo tem campo próprio sempre que o módulo 2
+  // está ligado (na 74, 76 e 182 ela difere da alíquota da saída).
   const extraSimples = typeof l.extra === 'number' ? l.extra : 0;
   const aliqCteDec = typeof l.aliqcte === 'number' ? l.aliqcte : null;
   const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint), aliqcte:pF(l.aliqcte), aliqnfce:pF(l.aliqnfce) };
