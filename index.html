@@ -269,8 +269,12 @@ function usoModulo(ch) {
 }
 // Uso de um GRUPO do Simples no ano de trabalho: meses com valor em
 // qualquer campo do grupo. Base da sugestão do editor para os módulos 2
-// e 3 (o módulo 1 usa a variante derivada dos dados).
-const CAMPOS_GRUPO = { m1: ['ent', 'sai', 'sai2', 'nfce'], m2: ['cte'], m3: ['tom', 'pres'] };
+// e 3 (o módulo 1 usa a variante derivada dos dados). O grupo do
+// módulo 1 NÃO inclui a NFC-e: valores só na NFC-e não contam como
+// NF-e (ex.: 82, só prestadora de serviço — a NFC-e dela era só para
+// cálculo antigamente); a NFC-e só entra na derivação da variante
+// quando o módulo 1 já está ligado.
+const CAMPOS_GRUPO = { m1: ['ent', 'sai', 'sai2'], m2: ['cte'], m3: ['tom', 'pres'] };
 function usoGrupo(ch) {
   const campos = CAMPOS_GRUPO[ch] || [ch];
   let n = 0;
@@ -726,11 +730,14 @@ function extrasTab(linhas) {
 // o ano atual, decide se a coluna aparece — senão a linha e o cabeçalho
 // discordam). O formulário continua usando as versões do ano atual.
 // Com config de módulos, a config é que decide (um módulo desativado
-// some da tela mesmo com valores antigos na janela).
+// some da tela mesmo com valores antigos na janela). O atalho da janela
+// para a NFC-e também só vale com o módulo 1 ligado (varianteM1() !==
+// null): valores antigos só na NFC-e não trazem a coluna de volta
+// (ex.: 82, só prestadora de serviço).
 const mostraAliqExTab = (x, linhas) => x.chave !== 'extra' || linhas.some(l => (l.aliqSai2 || 0) !== (l.aliq || 0));
 const difAliqCteTab = linhas => moduloAtivo('cte') && linhas.some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
 const difAliqNfceTab = linhas => moduloAtivo('nfce') && linhas.some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
-const temNfceTab = linhas => temNfce() || (!E.temConfig && temValorWin(linhas.map(l => l.nfce)));
+const temNfceTab = linhas => temNfce() || (!E.temConfig && varianteM1() !== null && temValorWin(linhas.map(l => l.nfce)));
 // Grupo de uma coluna da grade (para o matiz leve das células da tabela
 // de histórico — a de cima e a de baixo, sem cabeçalho). O cinza do mês
 // concluído (tr.feito) vence o matiz.

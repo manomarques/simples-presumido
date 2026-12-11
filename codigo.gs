@@ -490,14 +490,16 @@ function getEmpresaSimples_(e, ano, obs) {
   // Módulos resolvidos: a config (aba Modulos) tem prioridade; sem ela,
   // vale o deduzido dos dados (o comportamento de hoje).
   const cfgMod = lerModulos_(e.cod, 'simples');
-  // Sem config, o módulo 1 é deduzido dos dados: desligado quando a
-  // empresa não tem valores de NF-e em nenhum campo do módulo 1 (nem
-  // entrada, nem saída, nem COM SUB, nem NFC-e — X não conta como
-  // valor); com valor em qualquer um deles, fica ligado e a variante é
-  // derivada (COM SUB -> 3, NFC-e -> 2, senão 1).
-  const temNfe = temValor(ent) || temValor(sai) || temValor(sai2) || temValor(nfce);
+  // Sem config, o módulo 1 é deduzido dos dados: ligado só quando há
+  // valor (não-X, não-branco) em NF-e entrada, saída SEM SUB ou saída
+  // COM SUB no ano de trabalho. Valores só na NFC-e NÃO ligam o
+  // módulo 1 (ex.: 82 ALIANÇA é só prestadora de serviço; a NFC-e
+  // dela — COM RET. — era só para cálculo antigamente e fica escondida,
+  // nunca apagada). Com o módulo 1 ligado, a variante é derivada
+  // (COM SUB -> 3, NFC-e -> 2, senão 1).
+  const temNfe = temValor(ent) || temValor(sai) || temValor(sai2);
   const modulos = resolverModulos_('simples', cfgMod, {
-    ent: temNfe, sai: temNfe, sai2: temValor(sai2), nfce: temValor(nfce),
+    ent: temNfe, sai: temNfe, sai2: temValor(sai2), nfce: temNfe && temValor(nfce),
     cte: true, tom: true, pres: true });
   const temSai2 = modulos.sai2;
   const temNfce = modulos.nfce;
