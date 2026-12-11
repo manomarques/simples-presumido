@@ -1273,18 +1273,19 @@ function renderEmpresa() {
 // DIME, SPED, EFD, IR/CSLL, MIT. As cores seguem os grupos do Simples:
 // NF-e (entrada, saída e NFC-e) azul (m1) e NFS-e (tomados e prestados)
 // bege (m3); calculados (Icms/Ibs/Cbs/IR/CSLL) e os 5 status ficam sem
-// cor de módulo. Larguras fixas pedidas pelo Mano para teste, na mesma
-// escala do Simples (peso × 10 = largura mínima em px; a grade estica
-// proporcionalmente em telas maiores): Entradas até Prestados 90px,
-// Icms até CSLL 100px, DIME até MIT 60px, Mês 98px (sem mudança). O
-// conjunto soma 1.348px de mínimo — numa tela de 13" (~1.204px úteis)
-// rola ~144px na horizontal. Nos 60px do status, "FEITO"/"ZERADO" não
-// cabem inteiros no campo do formulário (círculo de 25px + respiros
-// deixam ~26px de campo) e rolam dentro dele; no chip da tabela,
-// "FEITO" cabe e "ZERADO" fica no limite/corta com reticências no
-// tamanho mínimo, cabendo quando a grade estica.
+// cor de módulo. Larguras mínimas pedidas pelo Mano (ele testou
+// 90/100/60, gostou e mandou diminuir), na mesma escala do Simples
+// (peso × 10 = largura mínima em px; a grade estica proporcionalmente
+// em telas maiores): Entradas até Prestados 80px, Icms até CSLL 85px,
+// DIME até MIT 70px, Mês 98px (sem mudança). O conjunto soma 1.273px
+// de mínimo — numa tela de 13" (~1.204px úteis) rola ~69px na
+// horizontal. Nos 70px do status, "FEITO"/"ZERADO" ainda não cabem
+// inteiros no campo do formulário no tamanho mínimo (círculo de 25px
+// + respiros deixam ~36px de campo, ~28px de texto) e rolam dentro
+// dele, aparecendo mais conforme a grade estica; no chip da tabela,
+// "FEITO" e "ZERADO" cabem.
 function colunasPres() {
-  const ENTRADA = 9, CALC = 10, STATUS = 6;
+  const ENTRADA = 8, CALC = 8.5, STATUS = 7;
   const todas = [
     { ch: 'mes', peso: 9.8 }, { ch: 'ent', grupo: 'm1', peso: ENTRADA }, { ch: 'sai', grupo: 'm1', peso: ENTRADA },
     { ch: 'nfce', grupo: 'm1', peso: ENTRADA }, { ch: 'tom', grupo: 'm3', peso: ENTRADA }, { ch: 'pres', grupo: 'm3', peso: ENTRADA },
