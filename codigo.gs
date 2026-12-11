@@ -34,19 +34,26 @@ const COLS_P = { ent: P.ent, sai: P.sai, nfce: P.nfce, tom: P.tom, pres: P.pres,
   icms: P.icms, ibs: P.ibs, cbs: P.cbs, ir: P.ir, csll: P.csll, dime: P.dime,
   sped: P.sped, efd: P.efd, ircsll: P.ircsll, mit: P.mit };
 // ---- Módulos por empresa ——
-// Módulos de valor por regime. Cada módulo cobre a coluna de valor e a
-// sua alíquota (quando há). Os demais campos são sempre visíveis:
+// Simples: 3 grupos com cor na tela. O módulo 1 (NF-e) é UMA escolha
+// entre 3 variantes (radio): 'simples' (NF Entrada + NF Saída),
+// 'nfce' (NF Entrada + NF Saída + NFC-e) ou 'comsub' (NF Entrada + NF
+// SEM SUB + NF COM SUB, sem NFC-e — a NFC-e fica englobada nas saídas).
+// COM SUB e NFC-e são mutuamente exclusivos: não há coluna NFC-e na
+// variante COM SUB nem coluna COM SUB na variante NFC-e. O módulo 2 é
+// CTE / Recibo (liga/desliga) e o módulo 3 é NFS-e (Tomador +
+// Prestador, com UMA alíquota compartilhada; liga/desliga). O Presumido
+// continua por campo (não muda). Os demais campos são sempre visíveis:
 // Simples calculado, REINF, PGDAS, Sintegra; Icms/Ibs/Cbs/IR/CSLL e os
 // 5 status do Presumido.
+// A config do Simples é: m1 = variante ('simples'|'nfce'|'comsub'),
+// m2/m3 = TRUE/FALSE. O frontend recebe o mapa por campo resolvido
+// (ent/sai/sai2/nfce/cte/tom/pres), então a lógica de ativos/extras/
+// cálculo não muda de forma.
 const MODULOS = {
   simples: [
-    { chave: 'ent', rotulo: 'Entradas', cols: [S.ent] },
-    { chave: 'sai', rotulo: 'Saídas (SEM SUB)', cols: [S.sai, S.aliq] },
-    { chave: 'sai2', rotulo: 'Saída COM SUB', cols: [S.sai2, S.aliqSai2] },
-    { chave: 'nfce', rotulo: 'NFC-e', cols: [S.nfce, S.aliqNfce] },
-    { chave: 'cte', rotulo: 'CTE / Recibo', cols: [S.cte, S.aliqCte] },
-    { chave: 'tom', rotulo: 'Tomador', cols: [S.tom] },
-    { chave: 'pres', rotulo: 'Prestador', cols: [S.pres, S.aliqS] }
+    { chave: 'm1', rotulo: 'Módulo 1 — NF-e', variante: true },
+    { chave: 'm2', rotulo: 'Módulo 2 — CTE / Recibo' },
+    { chave: 'm3', rotulo: 'Módulo 3 — NFS-e' }
   ],
   presumido: [
     { chave: 'ent', rotulo: 'Entradas', cols: [P.ent] },
@@ -56,8 +63,27 @@ const MODULOS = {
     { chave: 'pres', rotulo: 'Prestados', cols: [P.pres] }
   ]
 };
-// Colunas da aba Modulos (união das chaves dos dois regimes).
-const MODULOS_COLS = { ent: 2, sai: 3, sai2: 4, nfce: 5, cte: 6, tom: 7, pres: 8 };
+// Variantes do módulo 1 do Simples. A alíquota é implícita: cada saída
+// tem a sua coluna de alíquota na tabela e no formulário — por isso a
+// tela de configuração mostra só os nomes dos campos, sem "(ALIQUOTA)".
+const VARIANTES_M1 = {
+  simples: { rotulo: 'NF Entrada + NF Saída' },
+  nfce: { rotulo: 'NF Entrada + NF Saída + NFC-e' },
+  comsub: { rotulo: 'NF Entrada + NF Sem Sub + NF Com Sub' }
+};
+// Colunas da tabela de cada campo de valor (para o backfill de 'X' e a
+// linha nova).
+const COLS_MODULO = {
+  simples: { ent: [S.ent], sai: [S.sai, S.aliq], sai2: [S.sai2, S.aliqSai2],
+    nfce: [S.nfce, S.aliqNfce], cte: [S.cte, S.aliqCte], tom: [S.tom],
+    pres: [S.pres, S.aliqS] },
+  presumido: { ent: [P.ent], sai: [P.sai], nfce: [P.nfce], tom: [P.tom], pres: [P.pres] }
+};
+// Colunas da aba Modulos (união das chaves dos dois regimes). m1 guarda
+// a variante ('simples'|'nfce'|'comsub'); m2/m3 e as colunas do
+// Presumido guardam TRUE/FALSE. A coluna 'nfce' é do Presumido — no
+// Simples a NFC-e é decidida pela variante (campo m1).
+const MODULOS_COLS = { m1: 2, m2: 3, m3: 4, ent: 5, sai: 6, nfce: 7, tom: 8, pres: 9 };
 
 // IR/CSLL só nos trimestres (meses 0-based: março, junho, setembro, dezembro).
 const TRIMESTRE = [2, 5, 8, 11];
@@ -131,40 +157,83 @@ function marcarPrioridade(cod, ligar) {
 
 // ---- Aba "Modulos": módulos de valor de cada empresa ——
 // Criada se não existir — igual a Obs/Prioridade. Cabeçalho: Código +
-// uma coluna por módulo (TRUE/FALSE). Sem linha para a empresa, os
-// módulos são deduzidos dos dados (comportamento de hoje).
+// m1 (variante do Simples) + m2 + m3 + as chaves do Presumido. Sem
+// linha para a empresa, os módulos são deduzidos dos dados
+// (comportamento de hoje).
 function modulos_(criar) {
   let sh = planilha_().getSheetByName('Modulos');
   if (!sh && criar) {
     sh = planilha_().insertSheet('Modulos');
-    sh.appendRow(['Código', 'ent', 'sai', 'sai2', 'nfce', 'cte', 'tom', 'pres']);
+    sh.appendRow(['Código', 'm1', 'm2', 'm3', 'ent', 'sai', 'nfce', 'tom', 'pres']);
   }
   return sh;
 }
 // Config de módulos da empresa (só as chaves do regime) ou null quando
-// nunca foi configurada.
+// nunca foi configurada. Uma linha no formato antigo (por campo, com
+// 'ent' na coluna B, ou com variante inválida em m1) vale como sem
+// config — o comportamento legado. No Simples, m1 vazio é config válida:
+// módulo 1 DESLIGADO (empresa só de serviço, sem NF-e).
 function lerModulos_(cod, regime) {
   const sh = modulos_(false);
   if (!sh) return null;
+  const cab = sh.getRange(1, 1, 1, 9).getValues()[0];
+  if (String(cab[1] || '') !== 'm1') return null; // formato antigo: sem config
   const r = linhaPorCod_(sh, cod, false);
   if (r < 0) return null;
   const v = sh.getRange(r, 1, 1, 9).getValues()[0];
   const cfg = {};
-  MODULOS[regime].forEach(m => { cfg[m.chave] = v[MODULOS_COLS[m.chave] - 1] === true; });
+  if (regime === 'simples') {
+    const variante = String(v[MODULOS_COLS.m1 - 1] || '').trim();
+    if (variante !== '' && !VARIANTES_M1[variante]) return null; // variante inválida: sem config
+    cfg.m1 = variante === '' ? null : variante; // m1 vazio = módulo 1 desligado
+    cfg.m2 = v[MODULOS_COLS.m2 - 1] === true;
+    cfg.m3 = v[MODULOS_COLS.m3 - 1] === true;
+  } else {
+    MODULOS[regime].forEach(m => { cfg[m.chave] = v[MODULOS_COLS[m.chave] - 1] === true; });
+  }
   return cfg;
 }
-// Grava a linha da empresa na aba Modulos (sem backfill).
+// Grava a linha da empresa na aba Modulos (sem backfill). Se a aba ainda
+// estiver no formato antigo (por campo), o cabeçalho é reescrito para o
+// novo — a funcionalidade anterior não foi publicada, então não há
+// config real para migrar.
 function gravarModulos_(cod, regime, cfg) {
   const sh = modulos_(true);
+  const cab = sh.getRange(1, 1, 1, 9).getValues()[0];
+  if (String(cab[1] || '') !== 'm1') {
+    sh.getRange(1, 1, 1, 9).setValues([['Código', 'm1', 'm2', 'm3', 'ent', 'sai', 'nfce', 'tom', 'pres']]);
+  }
   const r = linhaPorCod_(sh, cod, true);
-  Object.keys(MODULOS_COLS).forEach(k => {
-    sh.getRange(r, MODULOS_COLS[k]).setValue(cfg && cfg[k] === true);
-  });
+  if (regime === 'simples') {
+    sh.getRange(r, MODULOS_COLS.m1).setValue(cfg && VARIANTES_M1[cfg.m1] ? cfg.m1 : ''); // '' = módulo 1 desligado
+    sh.getRange(r, MODULOS_COLS.m2).setValue(cfg && cfg.m2 === true);
+    sh.getRange(r, MODULOS_COLS.m3).setValue(cfg && cfg.m3 === true);
+  } else {
+    Object.keys(MODULOS_COLS).forEach(k => {
+      sh.getRange(r, MODULOS_COLS[k]).setValue(cfg && cfg[k] === true);
+    });
+  }
   return cfg;
 }
-// Módulos resolvidos: a config tem prioridade; sem config, vale o
-// deduzido dos dados (o comportamento de hoje).
+// Módulos resolvidos (por campo, como o frontend usa): a config tem
+// prioridade; sem config, vale o deduzido dos dados (o comportamento de
+// hoje). No Simples, o módulo 1 é OPCIONAL: desligado (m1 null), nenhum
+// campo de NF-e aparece (ent/sai/sai2/nfce desligados); ligado, a
+// variante decide os campos: 'comsub' liga sai2, 'nfce' liga nfce,
+// 'simples' não liga nenhum dos dois. m2 liga cte, m3 liga tom/pres.
 function resolverModulos_(regime, cfg, deduzido) {
+  if (regime === 'simples') {
+    if (!cfg) return deduzido;
+    if (!cfg.m1) return { ent: false, sai: false, sai2: false, nfce: false,
+      cte: !!cfg.m2, tom: !!cfg.m3, pres: !!cfg.m3 };
+    return {
+      ent: true, sai: true,
+      sai2: cfg.m1 === 'comsub',
+      nfce: cfg.m1 === 'nfce',
+      cte: !!cfg.m2,
+      tom: !!cfg.m3, pres: !!cfg.m3
+    };
+  }
   const out = {};
   MODULOS[regime].forEach(m => {
     out[m.chave] = cfg ? !!cfg[m.chave] : !!deduzido[m.chave];
@@ -174,6 +243,9 @@ function resolverModulos_(regime, cfg, deduzido) {
 // Salva os módulos da empresa e preenche com 'X' as células em branco
 // dos módulos desativados nas linhas dela (qualquer ano). Valores
 // existentes nunca são apagados — se o módulo voltar, eles reaparecem.
+// O backfill usa os módulos resolvidos (por campo): trocar a variante
+// do módulo 1 marca 'X' nos brancos das colunas fora da variante nova
+// (ex.: de 'nfce' para 'comsub', os brancos de NFC-e viram X).
 function salvarModulos(cod, regime, mods) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -182,19 +254,26 @@ function salvarModulos(cod, regime, mods) {
     if (!/^\d+$/.test(cod)) throw new Error('Código inválido');
     const reg = regime === 'presumido' ? 'presumido' : 'simples';
     const cfg = {};
-    MODULOS[reg].forEach(m => { cfg[m.chave] = mods && mods[m.chave] === true; });
+    if (reg === 'simples') {
+      cfg.m1 = mods && mods.m1 === null ? null : (mods && VARIANTES_M1[mods.m1] ? mods.m1 : 'simples');
+      cfg.m2 = mods && mods.m2 === true;
+      cfg.m3 = mods && mods.m3 === true;
+    } else {
+      MODULOS[reg].forEach(m => { cfg[m.chave] = mods && mods[m.chave] === true; });
+    }
     gravarModulos_(cod, reg, cfg);
     const nomeTabela = reg === 'presumido' ? 'PRESUMIDO' : 'SIMPLES';
     const tsh = planilha_().getSheetByName(nomeTabela);
     if (tsh) {
       const vals = tsh.getDataRange().getValues();
       const letras = 'ABCDEFGHIJKLMNOPQRSTU';
+      const resolvidos = resolverModulos_(reg, cfg, null);
       const a1 = [];
       for (let i = 1; i < vals.length; i++) {
         if (String(vals[i][2]) !== cod) continue;
-        MODULOS[reg].forEach(m => {
-          if (cfg[m.chave] !== false) return;
-          m.cols.forEach(c => {
+        Object.keys(COLS_MODULO[reg]).forEach(ch => {
+          if (resolvidos[ch] !== false) return;
+          COLS_MODULO[reg][ch].forEach(c => {
             if (disp_(vals[i][c - 1]) === '') a1.push(letras[c - 1] + (i + 1));
           });
         });
@@ -209,12 +288,14 @@ function salvarModulos(cod, regime, mods) {
 }
 // Linha nova (primeiro lançamento do mês): já nasce com 'X' nas colunas
 // dos módulos desativados — só quando há config; sem config, nasce em
-// branco como hoje.
+// branco como hoje. Usa os módulos resolvidos (por campo), então trocar
+// a variante marca 'X' também nas colunas fora da variante nova.
 function preencherXNovaLinha_(sh, linha, regime, cfg) {
   if (!cfg) return;
-  MODULOS[regime].forEach(m => {
-    if (cfg[m.chave] !== false) return;
-    m.cols.forEach(c => sh.getRange(linha, c).setValue('X'));
+  const resolvidos = resolverModulos_(regime, cfg, null);
+  Object.keys(COLS_MODULO[regime]).forEach(ch => {
+    if (resolvidos[ch] !== false) return;
+    COLS_MODULO[regime][ch].forEach(c => sh.getRange(linha, c).setValue('X'));
   });
 }
 
@@ -409,8 +490,14 @@ function getEmpresaSimples_(e, ano, obs) {
   // Módulos resolvidos: a config (aba Modulos) tem prioridade; sem ela,
   // vale o deduzido dos dados (o comportamento de hoje).
   const cfgMod = lerModulos_(e.cod, 'simples');
+  // Sem config, o módulo 1 é deduzido dos dados: desligado quando a
+  // empresa não tem valores de NF-e em nenhum campo do módulo 1 (nem
+  // entrada, nem saída, nem COM SUB, nem NFC-e — X não conta como
+  // valor); com valor em qualquer um deles, fica ligado e a variante é
+  // derivada (COM SUB -> 3, NFC-e -> 2, senão 1).
+  const temNfe = temValor(ent) || temValor(sai) || temValor(sai2) || temValor(nfce);
   const modulos = resolverModulos_('simples', cfgMod, {
-    ent: true, sai: true, sai2: temValor(sai2), nfce: temValor(nfce),
+    ent: temNfe, sai: temNfe, sai2: temValor(sai2), nfce: temValor(nfce),
     cte: true, tom: true, pres: true });
   const temSai2 = modulos.sai2;
   const temNfce = modulos.nfce;
@@ -432,16 +519,18 @@ function getEmpresaSimples_(e, ano, obs) {
   }));
   // Com config, o módulo ativo fica editável mesmo com X o ano todo; sem
   // config, vale a regra do all-X (campo desativado quando a coluna é só X).
-  const at = (ch, arr) => cfgMod ? !!cfgMod[ch] : ativo(arr);
+  // `modulos` já é o mapa por campo resolvido (variante -> campos), então
+  // é ele que manda aqui — a config bruta é por grupo (m1/m2/m3).
+  const at = (ch, arr) => cfgMod ? !!modulos[ch] : ativo(arr);
   const ativos = { ent: at('ent', ent), sai: at('sai', sai), cte: at('cte', cte),
     tom: at('tom', tom), pres: at('pres', pres),
     // REINF e Sintegra são sempre preenchíveis em todas as empresas,
     // mesmo com X o ano todo — o X é só o valor padrão, não um bloqueio.
     reinf: true, pgdas: true, sint: true,
-    aliq: cfgMod ? !!cfgMod.sai : (ativo(aliq) || ativo(aliqSai2) || ativo(aliqNfce) || ativo(aliqCte)),
-    aliqs: cfgMod ? !!cfgMod.pres : ativo(aliqS),
-    nfce: cfgMod ? !!cfgMod.nfce : temNfce };
-  if (temSai2) { ativos.ex0 = cfgMod ? true : ativo(sai2); ativos.exaliq0 = cfgMod ? true : ativo(sai2); }
+    aliq: cfgMod ? !!modulos.sai : (ativo(aliq) || ativo(aliqSai2) || ativo(aliqNfce) || ativo(aliqCte)),
+    aliqs: cfgMod ? !!modulos.pres : ativo(aliqS),
+    nfce: cfgMod ? !!modulos.nfce : temNfce };
+  if (temSai2) { ativos.ex0 = cfgMod ? !!modulos.sai2 : ativo(sai2); ativos.exaliq0 = cfgMod ? !!modulos.sai2 : ativo(sai2); }
   ativos.aliqcte = at('cte', cte);
   ativos.aliqnfce = at('nfce', nfce);
   const extras = temSai2 ? [{ rotulo: 'NFe saída COM SUB', col: S.sai2, grupo: 'nf',
@@ -559,7 +648,10 @@ function salvarMes(cod, mes, dados) {
     const n = x => typeof x === 'number' ? x : 0;
     const g = c => n(r[c - 1]);
     const termo = (col, aliqCol) => g(col) * (aliqCol ? n(r[aliqCol - 1]) : 0);
-    const tm = (ch, col, aliqCol) => (!cfgMod || cfgMod[ch] !== false) ? termo(col, aliqCol) : 0;
+    // Módulo desativado na config entra como 0 — resolvido por campo
+    // (a config bruta é por grupo: m1/m2/m3).
+    const mod = cfgMod ? resolverModulos_('simples', cfgMod, null) : null;
+    const tm = (ch, col, aliqCol) => (!mod || mod[ch] !== false) ? termo(col, aliqCol) : 0;
     const simples = Math.round((tm('sai', S.sai, S.aliq) + tm('sai2', S.sai2, S.aliqSai2)
       + tm('nfce', S.nfce, S.aliqNfce) + tm('cte', S.cte, S.aliqCte)
       + tm('pres', S.pres, S.aliqS)) * 100) / 100;
@@ -872,9 +964,17 @@ function criarEmpresa(d) {
     }
     // Módulos escolhidos na criação (quando informados): gravados na aba
     // Modulos; a primeira linha do mês já nasce com 'X' nos desativados.
+    // No Simples, m1 é a variante ('simples'|'nfce'|'comsub') ou null
+    // (módulo 1 desligado — empresa só de serviço, sem NF-e).
     if (d.modulos) {
       const cfg = {};
-      MODULOS[regime].forEach(m => { cfg[m.chave] = d.modulos[m.chave] === true; });
+      if (regime === 'simples') {
+        cfg.m1 = d.modulos.m1 === null ? null : (VARIANTES_M1[d.modulos.m1] ? d.modulos.m1 : 'simples');
+        cfg.m2 = d.modulos.m2 === true;
+        cfg.m3 = d.modulos.m3 === true;
+      } else {
+        MODULOS[regime].forEach(m => { cfg[m.chave] = d.modulos[m.chave] === true; });
+      }
       gravarModulos_(cod, regime, cfg);
     }
     CacheService.getScriptCache().remove('empresas3');

@@ -65,8 +65,15 @@
   table { border-collapse:collapse; width:100%; font-size:12px; table-layout:fixed; }
   th { text-align:left; font-weight:600; color:#5c6e6a; padding:4px 8px; border-bottom:1px solid var(--linha); white-space:nowrap; }
   th.g { text-align:center; font-weight:800; }
-  th.nfe { background:#dcefee; color:#0b4f4a; }
-  th.nfs { background:#f6ecd6; color:#7a5410; }
+  /* Grupos do Simples: m1 azul (NF-e), m2 verde (CTE / Recibo), m3 rosa
+     (NFS-e). As células ganham só um matiz leve — o cinza do mês
+     concluído (tr.feito) vence o matiz. */
+  th.m1 { background:#d9e6f7; color:#1e3a5f; }
+  th.m2 { background:#d9efd9; color:#1e5c2e; }
+  th.m3 { background:#f7dbe3; color:#7a2e3f; }
+  td.m1 { background:#eef4fc; }
+  td.m2 { background:#eef7ee; }
+  td.m3 { background:#fbeff2; }
   td { padding:4px 8px; border-bottom:1px solid #eef1f0; white-space:nowrap; }
   td .chip { display:inline-block; }
   tr.atual td { background:#fff4dd; font-weight:700; }
@@ -82,8 +89,9 @@
   .painel.central { border:2px solid var(--laranja); box-shadow:0 2px 12px rgba(0,0,0,.14); font-size:125%; }
   .form-grid { display:grid; margin-top:10px; }
   .form-grid .fg-cel { padding:4px 8px; min-width:0; }
-  .form-grid .fg-cel.fg-nfe { background:#e3f2f1; }
-  .form-grid .fg-cel.fg-nfs { background:#fbf0d9; }
+  .form-grid .fg-cel.fg-m1 { background:#dce9fa; }
+  .form-grid .fg-cel.fg-m2 { background:#dff0df; }
+  .form-grid .fg-cel.fg-m3 { background:#f9e2e8; }
   .form-grid .cp input[type=text] { width:100%; }
   .form-grid .chk input[type=text] { flex:1; min-width:0; width:auto; }
   .form-grid #simples { width:100%; min-width:0; }
@@ -109,9 +117,6 @@
   .zona-perigo span { font-size:12px; font-weight:800; color:#a33333; }
   .form { display:flex; flex-wrap:nowrap; gap:10px; align-items:flex-end; overflow-x:auto; margin-top:10px; padding-bottom:6px; }
   .grupo { flex:none; }
-  .grupo.nfe, .grupo.nfs { padding:7px 6px 4px; border-radius:8px; }
-  .grupo.nfe { background:#e3f2f1; box-shadow:inset 0 3px 0 #2a8f8a; }
-  .grupo.nfs { background:#fbf0d9; box-shadow:inset 0 3px 0 #c99a3b; }
   .gt { font-size:11px; font-weight:800; margin-bottom:2px; white-space:nowrap; }
   .gi { display:flex; gap:4px; align-items:flex-end; }
   .cp label { display:block; font-size:10.5px; color:#5c6e6a; margin-bottom:1px; white-space:nowrap; }
@@ -143,11 +148,25 @@
   .caixa legend { font-size:12px; font-weight:800; padding:0 4px; }
   .ops { display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; }
   .caixa .op { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--tinta); margin:0 0 6px; }
+  /* Config de módulos do Simples: os 3 grupos empilham (não em 2
+     colunas); as 3 variantes do módulo 1 ganham as cores do desenho
+     (dourado, laranja, amarelo — suaves, para o texto continuar legível). */
+  .ops.grupos { display:block; }
+  .op.var { border-radius:8px; padding:6px 10px; }
+  .op.var-simples { background:#f6e3ac; }
+  .op.var-nfce { background:#f2cf9e; }
+  .op.var-comsub { background:#f9f2a8; }
   /* Editor de módulos (engrenagem) */
   .mod { display:flex; align-items:flex-start; gap:8px; font-size:13px; color:var(--tinta); margin:0 0 8px; cursor:pointer; }
   .mod input { margin-top:2px; width:18px; height:18px; accent-color:var(--verde); flex:none; }
+  .mod input[type=radio] { margin-top:4px; }
   .mod b { display:block; }
   .mod small { display:block; font-size:11.5px; color:#5c6e6a; }
+  /* As 3 variantes do módulo 1 com as cores do desenho. */
+  .mod.var { border-radius:8px; padding:6px 10px; }
+  .mod.var-simples { background:#f6e3ac; }
+  .mod.var-nfce { background:#f2cf9e; }
+  .mod.var-comsub { background:#f9f2a8; }
   #engr { font-size:17px; padding:5px 11px; line-height:1; }
 </style>
 </head>
@@ -182,17 +201,25 @@ const IDS = {}, ID2K = {}, ROTULO_CAMPO = {};
 // Troca o mapa de campos (o render de cada regime chama antes de montar o form).
 function resetIDS(map) { Object.keys(IDS).forEach(k => { delete ID2K[IDS[k]]; delete ROTULO_CAMPO[k]; delete IDS[k]; }); Object.keys(map).forEach(k => { IDS[k] = map[k]; ID2K[map[k]] = k; ROTULO_CAMPO[k] = ROTULOS[k] || k; }); }
 resetIDS(IDS_SIMPLES);
-// Módulos de valor por empresa. Sem config (E.modulos ausente), tudo
-// ativo como antes; com config, só os ativos aparecem na tela.
+// Módulos de valor por empresa. Simples: 3 grupos com cor — o módulo 1
+// (NF-e) é OPCIONAL: tem um liga/desliga; desligado, a empresa não tem
+// NF-e (só serviço) e nenhuma variante é escolhida; ligado, é UMA escolha
+// entre 3 variantes (radio). Os módulos 2 (CTE / Recibo) e 3 (NFS-e) são
+// liga/desliga. O Presumido continua por campo (não muda). Sem config
+// (E.modulos ausente), tudo ativo como antes; com config, só os ativos
+// aparecem na tela. E.modulos é o mapa por campo resolvido no backend
+// (ent/sai/sai2/nfce/cte/tom/pres); a variante do módulo 1 é derivada
+// dele (m1 desligado -> null; sai2 -> 'comsub', nfce -> 'nfce', senão
+// 'simples'). A tela de configuração mostra só os nomes dos campos, sem
+// "(ALIQUOTA)" — a alíquota é implícita (cada saída tem a sua coluna).
 const MODULOS = {
   simples: [
-    { chave: 'ent', rotulo: 'Entradas' },
-    { chave: 'sai', rotulo: 'Saídas (SEM SUB)' },
-    { chave: 'sai2', rotulo: 'Saída COM SUB' },
-    { chave: 'nfce', rotulo: 'NFC-e' },
-    { chave: 'cte', rotulo: 'CTE / Recibo' },
-    { chave: 'tom', rotulo: 'Tomador' },
-    { chave: 'pres', rotulo: 'Prestador' }
+    { chave: 'm1', rotulo: 'Módulo 1 — NF-e', variante: true, opcoes: [
+      { valor: 'simples', rotulo: 'NF Entrada + NF Saída' },
+      { valor: 'nfce', rotulo: 'NF Entrada + NF Saída + NFC-e' },
+      { valor: 'comsub', rotulo: 'NF Entrada + NF Sem Sub + NF Com Sub' } ] },
+    { chave: 'm2', rotulo: 'Módulo 2 — CTE / Recibo', campo: 'cte' },
+    { chave: 'm3', rotulo: 'Módulo 3 — NFS-e', campo: 'tom' }
   ],
   presumido: [
     { chave: 'ent', rotulo: 'Entradas' },
@@ -202,18 +229,25 @@ const MODULOS = {
     { chave: 'pres', rotulo: 'Prestados' }
   ]
 };
-// Padrões da criação, confirmados na contagem dos dados migrados: a
-// maioria das empresas usa Entradas, Saídas, Tomador e Prestador; COM
-// SUB só em 5/77 e NFC-e só em 12/77; CTE só em 8/77 (por isso vem
-// desmarcado, diferente do MODELO — que tem a coluna mas quase ninguém
-// usa). No Presumido, Tomados/Prestados vêm marcados porque são colunas
-// padrão da aba (o histórico 2027 ainda não foi preenchido, mas a fonte
-// 2026 os tem); NFC-e em 0/17, desmarcado.
+// Padrões da criação: módulo 1 na variante 1 (a mais comum nos dados —
+// a maioria das empresas é só NF-e de entrada e saída); módulo 2
+// desmarcado (CTE só em 8/77); módulo 3 marcado (Tomador/Prestador são
+// padrão). No Presumido, Tomados/Prestados vêm marcados porque são
+// colunas padrão da aba; NFC-e em 0/17, desmarcado.
 const MODULOS_PADRAO = {
-  simples: { ent: true, sai: true, sai2: false, nfce: false, cte: false, tom: true, pres: true },
+  simples: { m1: 'simples', m2: false, m3: true },
   presumido: { ent: true, sai: true, nfce: false, tom: true, pres: true }
 };
 const moduloAtivo = ch => !E || !E.modulos ? true : !!E.modulos[ch];
+// Variante do módulo 1 da empresa atual, derivada do mapa por campo
+// resolvido: m1 desligado (sem ent nem sai) -> null; sai2 -> 'comsub',
+// nfce -> 'nfce', senão 'simples'. Vale com config e sem config (sem
+// config, é a variante deduzida dos dados).
+const varianteM1 = () => {
+  if (!E || !E.modulos) return 'simples';
+  if (!E.modulos.ent && !E.modulos.sai) return null;
+  return E.modulos.sai2 ? 'comsub' : E.modulos.nfce ? 'nfce' : 'simples';
+};
 // Uso do módulo no ano de trabalho (E.meses, 12 meses): quantos meses
 // têm valor (não-branco, não-X). Base da sugestão do editor de módulos.
 // O ano (e não a janela do carrossel) é o mesmo critério da regra do
@@ -231,6 +265,25 @@ function usoModulo(ch) {
     const s = String(v == null ? '' : v).trim().toUpperCase();
     if (s !== '' && s !== 'X') n++;
   });
+  return { n: n, total: 12 };
+}
+// Uso de um GRUPO do Simples no ano de trabalho: meses com valor em
+// qualquer campo do grupo. Base da sugestão do editor para os módulos 2
+// e 3 (o módulo 1 usa a variante derivada dos dados).
+const CAMPOS_GRUPO = { m1: ['ent', 'sai', 'sai2', 'nfce'], m2: ['cte'], m3: ['tom', 'pres'] };
+function usoGrupo(ch) {
+  const campos = CAMPOS_GRUPO[ch] || [ch];
+  let n = 0;
+  for (let i = 0; i < 12; i++) {
+    const tem = campos.some(c => {
+      let v;
+      if (c === 'nfce' && E.regime === 'simples') v = (E.nfce || [])[i];
+      else v = (E.meses || [])[i] ? E.meses[i][c] : '';
+      const s = String(v == null ? '' : v).trim().toUpperCase();
+      return s !== '' && s !== 'X';
+    });
+    if (tem) n++;
+  }
   return { n: n, total: 12 };
 }
 // B4: guarda de concorrência — cada pedido de empresa ganha um número de
@@ -376,19 +429,44 @@ function abrirNova() {
       <label>CNPJ<input type="text" id="nCnpj" placeholder="Somente números" autocomplete="off"></label></div>
     <label>Nome da empresa<input type="text" id="nNome" autocomplete="off"></label>
     <label>Regime<select id="nRegime"><option value="simples"${regime === 'simples' ? ' selected' : ''}>Simples Nacional</option><option value="presumido"${regime === 'presumido' ? ' selected' : ''}>Lucro Presumido</option></select></label>
-    <fieldset><legend>Módulos</legend><div class="ops" id="nMods"></div><p class="st" style="margin:0 0 4px">Só os módulos marcados aparecem na tela da empresa. Dá para mudar depois na engrenagem ⚙ da página da empresa.</p></fieldset>
+    <fieldset><legend>Módulos</legend><div class="ops" id="nMods"></div><p class="st" style="margin:0 0 4px">Só os módulos escolhidos aparecem na tela da empresa. Dá para mudar depois na engrenagem ⚙ da página da empresa.</p></fieldset>
     <label>Observações (usuário, senha…)<textarea id="nObs" rows="3"></textarea></label>
     <div class="dir"><button class="btn" id="nCan">Cancelar</button><button class="btn pri" id="nOk">Criar empresa</button></div></div>`;
   $('modal').className = 'on';
   $('nNome').focus();
   // Módulos da criação: a lista troca com o regime, com os padrões
-  // pré-marcados.
+  // pré-marcados. No Simples, o módulo 1 tem um liga/desliga e, ligado,
+  // um radio com as 3 variantes (nas cores do desenho); os módulos 2 e 3
+  // são checkboxes; no Presumido, a lista por campo. Sem "(ALIQUOTA)" em
+  // lugar nenhum — a alíquota é implícita. Padrão: m1 ligado na variante
+  // 1 (a mais comum); o Mano desliga para empresas só de serviço.
   const renderModsNova = () => {
     const reg = $('nRegime').value === 'presumido' ? 'presumido' : 'simples';
     const pad = MODULOS_PADRAO[reg];
     const el = $('nMods');
     if (!el) return;
-    el.innerHTML = MODULOS[reg].map(m => `<label class="op"><input type="checkbox" data-mod="${m.chave}" ${pad[m.chave] ? 'checked' : ''}> ${esc(m.rotulo)}</label>`).join('');
+    el.classList.toggle('grupos', reg === 'simples');
+    if (reg === 'presumido') {
+      el.innerHTML = MODULOS[reg].map(m => `<label class="op"><input type="checkbox" data-mod="${m.chave}" ${pad[m.chave] ? 'checked' : ''}> ${esc(m.rotulo)}</label>`).join('');
+      return;
+    }
+    const m1 = MODULOS.simples[0];
+    el.innerHTML = `<label class="op"><input type="checkbox" id="nM1on" ${pad.m1 ? 'checked' : ''}> ${esc(m1.rotulo)}</label>` +
+      `<small style="display:block;font-size:11px;color:#666;margin:0 0 4px">Desligue para empresas só de serviço (sem NF-e).</small>` +
+      m1.opcoes.map(o => `<label class="op var var-${o.valor}"><input type="radio" name="nM1" value="${o.valor}" ${pad.m1 === o.valor ? 'checked' : ''}> ${esc(o.rotulo)}</label>`).join('') +
+      MODULOS.simples.slice(1).map(g => `<label class="op"><input type="checkbox" data-mod="${g.chave}" ${pad[g.chave] ? 'checked' : ''}> ${esc(g.rotulo)}</label>`).join('');
+    const m1on = $('nM1on');
+    const syncM1 = () => {
+      document.querySelectorAll('#nMods [name="nM1"]').forEach(r => { r.disabled = !m1on.checked; });
+      // Ao religar sem variante marcada (não acontece com o padrão, mas
+      // por segurança), marca a variante 1.
+      if (m1on.checked && !document.querySelector('#nMods [name="nM1"]:checked')) {
+        const d = document.querySelector('#nMods [name="nM1"][value="simples"]');
+        if (d) d.checked = true;
+      }
+    };
+    m1on.onchange = syncM1;
+    syncM1();
   };
   $('nRegime').onchange = renderModsNova;
   renderModsNova();
@@ -397,6 +475,12 @@ function abrirNova() {
     const d = { cod: $('nCod').value.trim(), nome: $('nNome').value.trim(), cnpj: $('nCnpj').value, regime: $('nRegime').value, obs: $('nObs').value };
     d.modulos = {};
     document.querySelectorAll('#nMods [data-mod]').forEach(cb => { d.modulos[cb.dataset.mod] = cb.checked; });
+    // Módulo 1 do Simples: desligado -> m1 null (sem NF-e); ligado -> a
+    // variante do radio. No Presumido não há toggle nem radio de m1.
+    const m1on = document.querySelector('#nM1on');
+    const m1sel = document.querySelector('#nMods [name="nM1"]:checked');
+    if (m1on) d.modulos.m1 = m1on.checked && m1sel ? m1sel.value : null;
+    else if (m1sel) d.modulos.m1 = m1sel.value;
     if (!/^\d+$/.test(d.cod)) return alert('Informe um código numérico.');
     if (!d.nome) return alert('Informe o nome da empresa.');
     $('nOk').disabled = true; $('nOk').textContent = 'Criando…';
@@ -472,14 +556,41 @@ function abrirModulos() {
   if (!E || E.aba !== aba) return;
   if (mudancasFn && mudancasFn() && !confirm('Há valores sem salvar. Abrir os módulos mesmo assim?')) return;
   const reg = E.regime || regime;
-  const lista = MODULOS[reg];
   const temCfg = !!(E.temConfig && E.modulos);
-  const itens = lista.map(m => {
-    const uso = usoModulo(m.chave);
-    const marcado = temCfg && m.chave in E.modulos ? !!E.modulos[m.chave] : uso.n > 0;
-    const dica = uso.n > 0 ? `com valores em ${uso.n} de ${uso.total} meses` : 'só X o ano todo';
-    return `<label class="mod"><input type="checkbox" data-mod="${m.chave}" ${marcado ? 'checked' : ''}><span><b>${esc(m.rotulo)}</b><small>${dica}</small></span></label>`;
-  }).join('');
+  const dicaUso = uso => uso.n > 0 ? `com valores em ${uso.n} de ${uso.total} meses` : 'só X o ano todo';
+  let itens;
+  if (reg === 'simples') {
+    // Módulo 1: liga/desliga + radio com as 3 variantes (a marcada é a
+    // variante da empresa — derivada dos dados quando não há config;
+    // null quando o módulo 1 está desligado). A dica de cada variante
+    // mostra o uso do que a distingue: NFC-e ou COM SUB. A dica do
+    // toggle mostra o uso de NF-e no ano: sem valores, pode desligar.
+    // Módulos 2 e 3: checkbox com a dica de uso; com config, valem como
+    // estão salvos.
+    const variante = varianteM1();
+    const usoM1 = usoGrupo('m1');
+    const usoNfce = usoModulo('nfce'), usoSai2 = usoModulo('sai2');
+    const dicaVar = {
+      simples: 'só NF-e de entrada e saída',
+      nfce: usoNfce.n > 0 ? `NFC-e com valores em ${usoNfce.n} de ${usoNfce.total} meses` : 'sem valores de NFC-e',
+      comsub: usoSai2.n > 0 ? `COM SUB com valores em ${usoSai2.n} de ${usoSai2.total} meses` : 'sem valores de COM SUB'
+    };
+    const m1 = MODULOS.simples[0];
+    const radios = `<label class="mod"><input type="checkbox" id="mM1on" ${variante !== null ? 'checked' : ''}><span><b>${esc(m1.rotulo)}</b><small>${usoM1.n > 0 ? `NF-e com valores em ${usoM1.n} de ${usoM1.total} meses` : 'sem valores de NF-e no ano — desligue se for só serviço'}</small></span></label>` +
+      m1.opcoes.map(o => `<label class="mod var var-${o.valor}"><input type="radio" name="mM1" value="${o.valor}" ${variante === o.valor ? 'checked' : ''}><span><b>${esc(o.rotulo)}</b><small>${dicaVar[o.valor]}</small></span></label>`).join('');
+    const chk = g => {
+      const uso = usoGrupo(g.chave);
+      const marcado = temCfg ? !!E.modulos[g.campo] : uso.n > 0;
+      return `<label class="mod"><input type="checkbox" data-mod="${g.chave}" ${marcado ? 'checked' : ''}><span><b>${esc(g.rotulo)}</b><small>${dicaUso(uso)}</small></span></label>`;
+    };
+    itens = radios + MODULOS.simples.slice(1).map(chk).join('');
+  } else {
+    itens = MODULOS[reg].map(m => {
+      const uso = usoModulo(m.chave);
+      const marcado = temCfg && m.chave in E.modulos ? !!E.modulos[m.chave] : uso.n > 0;
+      return `<label class="mod"><input type="checkbox" data-mod="${m.chave}" ${marcado ? 'checked' : ''}><span><b>${esc(m.rotulo)}</b><small>${dicaUso(uso)}</small></span></label>`;
+    }).join('');
+  }
   $('modal').innerHTML = `<div class="caixa" role="dialog" aria-modal="true" aria-label="Módulos da empresa">
     <h3>Módulos — ${esc(E.cod)} · ${esc(E.nome)}</h3>
     <p class="st" style="margin:0 0 10px">Desmarque o que a empresa não tem: some da tabela e do formulário, e as células em branco na planilha viram X. Os valores já lançados nunca são apagados — se o módulo voltar, eles reaparecem.</p>
@@ -487,6 +598,24 @@ function abrirModulos() {
     <div class="dir"><button class="btn" id="mCan">Cancelar</button><button class="btn pri" id="mOk">Salvar módulos</button></div>
     <div class="zona-perigo"><span>Zona de perigo</span><button class="btn perigo" id="mExcluir">Excluir empresa</button></div></div>`;
   $('modal').className = 'on';
+  // Módulo 1 desligado desabilita os radios da variante (a escolha só
+  // vale com o módulo ligado).
+  const m1onEl = $('mM1on');
+  if (m1onEl) {
+    const syncM1 = () => {
+      document.querySelectorAll('#modal [name="mM1"]').forEach(r => { r.disabled = !m1onEl.checked; });
+      // Ao religar sem variante marcada, marca a sugerida pelos dados
+      // (COM SUB com valores -> comsub; NFC-e com valores -> nfce;
+      // senão a variante 1) — senão salvaria desligado de novo.
+      if (m1onEl.checked && !document.querySelector('#modal [name="mM1"]:checked')) {
+        const sug = usoModulo('sai2').n > 0 ? 'comsub' : usoModulo('nfce').n > 0 ? 'nfce' : 'simples';
+        const el = document.querySelector(`#modal [name="mM1"][value="${sug}"]`);
+        if (el) el.checked = true;
+      }
+    };
+    m1onEl.onchange = syncM1;
+    syncM1();
+  }
   $('mCan').onclick = () => { $('modal').className = ''; };
   // Excluir empresa (agora aqui, na engrenagem): mesmo fluxo de antes —
   // confirm(), apaga tudo no backend, volta para o Geral e recarrega.
@@ -507,6 +636,12 @@ function abrirModulos() {
   $('mOk').onclick = () => {
     const mods = {};
     document.querySelectorAll('#modal [data-mod]').forEach(cb => { mods[cb.dataset.mod] = cb.checked; });
+    // Módulo 1 do Simples: desligado -> m1 null (sem NF-e); ligado -> a
+    // variante do radio (não é checkbox).
+    const m1onEl2 = document.querySelector('#mM1on');
+    const m1sel = document.querySelector('#modal [name="mM1"]:checked');
+    if (m1onEl2) mods.m1 = m1onEl2.checked && m1sel ? m1sel.value : null;
+    else if (m1sel) mods.m1 = m1sel.value;
     $('mOk').disabled = true; $('mOk').textContent = 'Salvando…';
     google.script.run.withSuccessHandler(() => {
       $('modal').className = '';
@@ -596,29 +731,45 @@ const mostraAliqExTab = (x, linhas) => x.chave !== 'extra' || linhas.some(l => (
 const difAliqCteTab = linhas => moduloAtivo('cte') && linhas.some(l => l.aliqcte != null && (l.aliqcte || 0) !== (l.aliq || 0));
 const difAliqNfceTab = linhas => moduloAtivo('nfce') && linhas.some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
 const temNfceTab = linhas => temNfce() || (!E.temConfig && temValorWin(linhas.map(l => l.nfce)));
+// Grupo de uma coluna da grade (para o matiz leve das células da tabela
+// de histórico — a de cima e a de baixo, sem cabeçalho). O cinza do mês
+// concluído (tr.feito) vence o matiz.
+function grupoColSimples(ch, ctx) {
+  if (ch === 'ent' || ch === 'sai' || ch === 'aliq' || ch === 'nfce' || ch === 'aliqnfce') return 'm1';
+  if (ch === 'cte' || ch === 'aliqcte') return 'm2';
+  if (ch === 'tom' || ch === 'pres' || ch === 'aliqs') return 'm3';
+  if (ch.indexOf('ex:') === 0 || ch.indexOf('exaliq:') === 0) {
+    const chave = ch.slice(ch.indexOf(':') + 1);
+    const x = (ctx.ex || []).find(y => y.chave === chave);
+    return x && x.grupo === 'nfs' ? 'm3' : 'm1';
+  }
+  return '';
+}
 // Célula da tabela de histórico do Simples para uma coluna da grade.
 // A ordem das células é a mesma das colunas (colunasSimples) — tabela,
 // formulário e cabeçalho nunca discordam.
 function celulaTabSimples(ch, l, i, ctx) {
   const m = dinheiro;
-  if (ch === 'mes') return `<td>${l.ano} ${MESES[l.mes]}</td>`;
-  if (ch === 'ent') return `<td>${m(l.ent)}</td>`;
-  if (ch === 'sai') return `<td>${m(l.sai)}</td>`;
-  if (ch === 'aliq') return `<td>${pct(l.aliq)}</td>`;
-  if (ch.indexOf('ex:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(3)); return `<td>${m(x ? x.valores[i] : '')}</td>`; }
-  if (ch.indexOf('exaliq:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(7)); return `<td>${pct(x ? x.aliqVal[i] : '')}</td>`; }
-  if (ch === 'nfce') return `<td>${m(l.nfce)}</td>`;
-  if (ch === 'aliqnfce') return `<td>${pct(l.aliqnfce)}</td>`;
-  if (ch === 'cte') return `<td>${m(l.cte)}</td>`;
-  if (ch === 'aliqcte') return `<td>${pct(l.aliqcte)}</td>`;
-  if (ch === 'tom') return `<td>${m(l.tom)}</td>`;
-  if (ch === 'pres') return `<td>${m(l.pres)}</td>`;
-  if (ch === 'aliqs') return `<td>${pct(l.aliqs)}</td>`;
-  if (ch === 'simples') return `<td>${m(l.simples)}</td>`;
-  if (ch === 'reinf') return `<td>${typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf)}</td>`;
-  if (ch === 'pgdas') return `<td>${pill(l.pgdas)}</td>`;
-  if (ch === 'sint') return `<td>${pill(l.sint)}</td>`;
-  return '<td></td>';
+  const g = grupoColSimples(ch, ctx);
+  const td = inner => `<td${g ? ` class="${g}"` : ''}>${inner}</td>`;
+  if (ch === 'mes') return td(`${l.ano} ${MESES[l.mes]}`);
+  if (ch === 'ent') return td(m(l.ent));
+  if (ch === 'sai') return td(m(l.sai));
+  if (ch === 'aliq') return td(pct(l.aliq));
+  if (ch.indexOf('ex:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(3)); return td(m(x ? x.valores[i] : '')); }
+  if (ch.indexOf('exaliq:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(7)); return td(pct(x ? x.aliqVal[i] : '')); }
+  if (ch === 'nfce') return td(m(l.nfce));
+  if (ch === 'aliqnfce') return td(pct(l.aliqnfce));
+  if (ch === 'cte') return td(m(l.cte));
+  if (ch === 'aliqcte') return td(pct(l.aliqcte));
+  if (ch === 'tom') return td(m(l.tom));
+  if (ch === 'pres') return td(m(l.pres));
+  if (ch === 'aliqs') return td(pct(l.aliqs));
+  if (ch === 'simples') return td(m(l.simples));
+  if (ch === 'reinf') return td(typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf));
+  if (ch === 'pgdas') return td(pill(l.pgdas));
+  if (ch === 'sint') return td(pill(l.sint));
+  return td('');
 }
 function linhaTab(l, i, ctx, cols) {
   // Mês concluído (PGDAS e Sintegra preenchidos, com FEITO, ZERADO, X ou NT):
@@ -650,19 +801,17 @@ function rotuloColSimples(ch, ctx) {
   if (ch === 'sint') return 'Sintegra';
   return '';
 }
-// Cabeçalho da tabela de histórico do Simples, derivado da mesma grade
-// de colunas: os grupos NF-e/NFS-e ganham uma célula com colspan, as
-// colunas soltas ganham rowspan=2. Só a tabela de cima (comCab) tem
-// cabeçalho; a dos meses próximos é só as linhas de dados.
+// Rótulo do grupo de colunas do Simples no cabeçalho da tabela.
+const ROTULO_GRUPO = { m1: 'NF-e + NFC-e', m2: 'CTE / Recibo', m3: 'NFS-e' };
 function cabecalhoSimples(cols, ctx) {
   let r1 = '', r2 = '';
   let i = 0;
   while (i < cols.length) {
     const g = cols[i].grupo;
-    if (g === 'nfe' || g === 'nfs') {
+    if (g === 'm1' || g === 'm2' || g === 'm3') {
       let j = i;
       while (j < cols.length && cols[j].grupo === g) j++;
-      r1 += `<th colspan="${j - i}" class="g ${g}">${g === 'nfe' ? 'NF-e' : 'NFS-e'}</th>`;
+      r1 += `<th colspan="${j - i}" class="g ${g}">${ROTULO_GRUPO[g]}</th>`;
       for (let k = i; k < j; k++) r2 += `<th class="g ${g}">${rotuloColSimples(cols[k].ch, ctx)}</th>`;
       i = j;
     } else {
@@ -688,26 +837,27 @@ const gradeStyle = cols => cols.map(c => c.pct + '%').join(' ');
 // Mês, Entradas, Saídas, Alíq., extras NF-e, NFC-e, Alíq. NFC-e, CTE,
 // Alíq. CTE, Tomador, Prestador, extras NFS-e, Alíq. NFS-e, Simples,
 // REINF, PGDAS, Sintegra. Módulo desativado na config some da grade
-// (tabela e formulário); a alíquota acompanha o seu módulo.
+// (tabela e formulário); a alíquota acompanha o seu módulo. Os grupos
+// são os 3 módulos: m1 (NF-e, azul), m2 (CTE, verde), m3 (NFS-e, rosa).
 function colunasSimples(ctx) {
   const cols = [{ ch: 'mes', peso: 11 }];
-  if (moduloAtivo('ent')) cols.push({ ch: 'ent', grupo: 'nfe', peso: 8 });
-  if (moduloAtivo('sai')) cols.push({ ch: 'sai', grupo: 'nfe', peso: 8 }, { ch: 'aliq', grupo: 'nfe', peso: 6 });
+  if (moduloAtivo('ent')) cols.push({ ch: 'ent', grupo: 'm1', peso: 8 });
+  if (moduloAtivo('sai')) cols.push({ ch: 'sai', grupo: 'm1', peso: 8 }, { ch: 'aliq', grupo: 'm1', peso: 6 });
   (ctx.ex || []).filter(x => (x.grupo || 'nf') === 'nf').forEach(x => {
-    cols.push({ ch: 'ex:' + x.chave, grupo: 'nfe', peso: 9 });
-    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'nfe', peso: 6 });
+    cols.push({ ch: 'ex:' + x.chave, grupo: 'm1', peso: 9 });
+    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'm1', peso: 6 });
   });
-  if (ctx.nfce) cols.push({ ch: 'nfce', peso: 9 });
-  if (ctx.nfce && ctx.aliqNfce) cols.push({ ch: 'aliqnfce', peso: 6 });
-  if (moduloAtivo('cte')) cols.push({ ch: 'cte', peso: 10 });
-  if (ctx.aliqCte) cols.push({ ch: 'aliqcte', peso: 6 });
-  if (moduloAtivo('tom')) cols.push({ ch: 'tom', grupo: 'nfs', peso: 8 });
-  if (moduloAtivo('pres')) cols.push({ ch: 'pres', grupo: 'nfs', peso: 10 });
+  if (ctx.nfce) cols.push({ ch: 'nfce', grupo: 'm1', peso: 9 });
+  if (ctx.nfce && ctx.aliqNfce) cols.push({ ch: 'aliqnfce', grupo: 'm1', peso: 6 });
+  if (moduloAtivo('cte')) cols.push({ ch: 'cte', grupo: 'm2', peso: 10 });
+  if (ctx.aliqCte) cols.push({ ch: 'aliqcte', grupo: 'm2', peso: 6 });
+  if (moduloAtivo('tom')) cols.push({ ch: 'tom', grupo: 'm3', peso: 8 });
+  if (moduloAtivo('pres')) cols.push({ ch: 'pres', grupo: 'm3', peso: 10 });
   (ctx.ex || []).filter(x => x.grupo === 'nfs').forEach(x => {
-    cols.push({ ch: 'ex:' + x.chave, grupo: 'nfs', peso: 9 });
-    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'nfs', peso: 6 });
+    cols.push({ ch: 'ex:' + x.chave, grupo: 'm3', peso: 9 });
+    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'm3', peso: 6 });
   });
-  if (moduloAtivo('pres')) cols.push({ ch: 'aliqs', peso: 7 });
+  if (moduloAtivo('pres')) cols.push({ ch: 'aliqs', grupo: 'm3', peso: 7 });
   cols.push({ ch: 'simples', peso: 9 }, { ch: 'reinf', peso: 7 }, { ch: 'pgdas', peso: 8 }, { ch: 'sint', peso: 8 });
   return gradeCols(cols);
 }
