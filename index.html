@@ -65,15 +65,21 @@
   table { border-collapse:collapse; width:100%; font-size:12px; table-layout:fixed; }
   th { text-align:left; font-weight:600; color:#5c6e6a; padding:4px 8px; border-bottom:1px solid var(--linha); white-space:nowrap; }
   th.g { text-align:center; font-weight:800; }
-  /* Grupos do Simples: m1 azul (NF-e), m2 verde (CTE / Recibo), m3 rosa
+  /* Grupos do Simples: m1 azul (NF-e), m2 verde (CTE / Recibo), m3 bege
      (NFS-e). As células ganham só um matiz leve — o cinza do mês
      concluído (tr.feito) vence o matiz. */
   th.m1 { background:#d9e6f7; color:#1e3a5f; }
   th.m2 { background:#d9efd9; color:#1e5c2e; }
-  th.m3 { background:#f7dbe3; color:#7a2e3f; }
+  th.m3 { background:#f1e4c3; color:#6b5320; }
   td.m1 { background:#eef4fc; }
   td.m2 { background:#eef7ee; }
-  td.m3 { background:#fbeff2; }
+  td.m3 { background:#faf3e3; }
+  /* Simples do histórico em negrito (mesmo tamanho), para diferenciar
+     dos demais valores; o do formulário central já é negrito. */
+  td.simples-hist { font-weight:800; }
+  /* Padding lateral menor no conjunto do Simples: devolve largura útil
+     aos campos/valores sem mexer no Presumido. */
+  table.simples-hist th, table.simples-hist td { padding-left:5px; padding-right:5px; }
   td { padding:4px 8px; border-bottom:1px solid #eef1f0; white-space:nowrap; }
   td .chip { display:inline-block; }
   tr.atual td { background:#fff4dd; font-weight:700; }
@@ -91,7 +97,8 @@
   .form-grid .fg-cel { padding:4px 8px; min-width:0; }
   .form-grid .fg-cel.fg-m1 { background:#dce9fa; }
   .form-grid .fg-cel.fg-m2 { background:#dff0df; }
-  .form-grid .fg-cel.fg-m3 { background:#f9e2e8; }
+  .form-grid .fg-cel.fg-m3 { background:#f5ead0; }
+  .form-grid.simples-grid .fg-cel { padding-left:5px; padding-right:5px; }
   .form-grid .cp input[type=text] { width:100%; }
   .form-grid .chk input[type=text] { flex:1; min-width:0; width:auto; }
   .form-grid #simples { width:100%; min-width:0; }
@@ -99,6 +106,7 @@
   .fg-valor { font-weight:800; font-size:15px; min-height:32px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .painel.central .cp label { font-size:13px; }
   .painel.central .form-grid .cp input[type=text] { font-size:15px; padding:6px 7px; }
+  .painel.central .form-grid.simples-grid .cp input[type=text] { padding:6px 4px; }
   .painel.central .bola { width:27px; height:27px; }
   .painel.central #simples { font-size:19px; height:32px; }
   .painel.central .st { font-size:15px; }
@@ -772,7 +780,7 @@ function celulaTabSimples(ch, l, i, ctx) {
   if (ch === 'tom') return td(m(l.tom));
   if (ch === 'pres') return td(m(l.pres));
   if (ch === 'aliqs') return td(pct(l.aliqs));
-  if (ch === 'simples') return td(m(l.simples));
+  if (ch === 'simples') return `<td class="simples-hist">${m(l.simples)}</td>`;
   if (ch === 'reinf') return td(typeof l.reinf === 'number' ? m(l.reinf) : pill(l.reinf));
   if (ch === 'pgdas') return td(pill(l.pgdas));
   if (ch === 'sint') return td(pill(l.sint));
@@ -834,9 +842,15 @@ function cabecalhoSimples(cols, ctx) {
 // formulário fica verticalmente alinhado sob a sua coluna do título
 // superior, mesmo quando as colunas variam (COM SUB, alíquota de NFC-e
 // ou de CTE só quando diferem). O zoom é só tamanho: a grade é a mesma.
-function gradeCols(cols) {
+function gradeCols(cols, escala) {
   const tot = cols.reduce((s, c) => s + c.peso, 0);
-  return cols.map(c => ({ ch: c.ch, grupo: c.grupo || '', pct: +(c.peso / tot * 100).toFixed(3) }));
+  const grade = cols.map(c => ({ ch: c.ch, grupo: c.grupo || '', pct: +(c.peso / tot * 100).toFixed(3) }));
+  // No Simples, o peso também é a largura mínima da coluna (peso × escala
+  // px): a grade estica para preencher o painel, mas nunca encolhe abaixo
+  // do mínimo — se não couber, o painel rola na horizontal em vez de
+  // truncar campo/valor.
+  if (escala) grade.minW = Math.round(tot * escala);
+  return grade;
 }
 const colgroupHtml = cols => `<colgroup>${cols.map(c => `<col style="width:${c.pct}%">`).join('')}</colgroup>`;
 const gradeStyle = cols => cols.map(c => c.pct + '%').join(' ');
@@ -845,28 +859,37 @@ const gradeStyle = cols => cols.map(c => c.pct + '%').join(' ');
 // Alíq. CTE, Tomador, Prestador, extras NFS-e, Alíq. NFS-e, Simples,
 // REINF, PGDAS, Sintegra. Módulo desativado na config some da grade
 // (tabela e formulário); a alíquota acompanha o seu módulo. Os grupos
-// são os 3 módulos: m1 (NF-e, azul), m2 (CTE, verde), m3 (NFS-e, rosa).
+// são os 3 módulos: m1 (NF-e, azul), m2 (CTE, verde), m3 (NFS-e, bege).
+// Larguras (peso × 10 = largura mínima em px): TODAS as colunas de valor
+// — Entradas, Saídas, extras, NFC-e, CTE, Tomador, Prestador e o Simples
+// calculado — têm o MESMO tamanho (92px: cabe "1000000" no campo de 15px
+// e "R$ 1.000.000,00" na tabela de 12px, sem quebrar). As de alíquota
+// têm 118px (cabe "1,000000000", 11 caracteres, sem truncar). Na
+// configuração do print (12 colunas) o mínimo soma 1.152px e cabe na
+// tela de 13"; configurações com mais colunas rolam na horizontal em
+// vez de espremer os campos.
 function colunasSimples(ctx) {
-  const cols = [{ ch: 'mes', peso: 11 }];
-  if (moduloAtivo('ent')) cols.push({ ch: 'ent', grupo: 'm1', peso: 8 });
-  if (moduloAtivo('sai')) cols.push({ ch: 'sai', grupo: 'm1', peso: 8 }, { ch: 'aliq', grupo: 'm1', peso: 6 });
+  const VALOR = 9.2, ALIQ = 11.8;
+  const cols = [{ ch: 'mes', peso: 9.8 }];
+  if (moduloAtivo('ent')) cols.push({ ch: 'ent', grupo: 'm1', peso: VALOR });
+  if (moduloAtivo('sai')) cols.push({ ch: 'sai', grupo: 'm1', peso: VALOR }, { ch: 'aliq', grupo: 'm1', peso: ALIQ });
   (ctx.ex || []).filter(x => (x.grupo || 'nf') === 'nf').forEach(x => {
-    cols.push({ ch: 'ex:' + x.chave, grupo: 'm1', peso: 9 });
-    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'm1', peso: 6 });
+    cols.push({ ch: 'ex:' + x.chave, grupo: 'm1', peso: VALOR });
+    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'm1', peso: ALIQ });
   });
-  if (ctx.nfce) cols.push({ ch: 'nfce', grupo: 'm1', peso: 9 });
-  if (ctx.nfce && ctx.aliqNfce) cols.push({ ch: 'aliqnfce', grupo: 'm1', peso: 6 });
-  if (moduloAtivo('cte')) cols.push({ ch: 'cte', grupo: 'm2', peso: 10 });
-  if (ctx.aliqCte) cols.push({ ch: 'aliqcte', grupo: 'm2', peso: 6 });
-  if (moduloAtivo('tom')) cols.push({ ch: 'tom', grupo: 'm3', peso: 8 });
-  if (moduloAtivo('pres')) cols.push({ ch: 'pres', grupo: 'm3', peso: 10 });
+  if (ctx.nfce) cols.push({ ch: 'nfce', grupo: 'm1', peso: VALOR });
+  if (ctx.nfce && ctx.aliqNfce) cols.push({ ch: 'aliqnfce', grupo: 'm1', peso: ALIQ });
+  if (moduloAtivo('cte')) cols.push({ ch: 'cte', grupo: 'm2', peso: VALOR });
+  if (ctx.aliqCte) cols.push({ ch: 'aliqcte', grupo: 'm2', peso: ALIQ });
+  if (moduloAtivo('tom')) cols.push({ ch: 'tom', grupo: 'm3', peso: VALOR });
+  if (moduloAtivo('pres')) cols.push({ ch: 'pres', grupo: 'm3', peso: VALOR });
   (ctx.ex || []).filter(x => x.grupo === 'nfs').forEach(x => {
-    cols.push({ ch: 'ex:' + x.chave, grupo: 'm3', peso: 9 });
-    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'm3', peso: 6 });
+    cols.push({ ch: 'ex:' + x.chave, grupo: 'm3', peso: VALOR });
+    if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'm3', peso: ALIQ });
   });
-  if (moduloAtivo('pres')) cols.push({ ch: 'aliqs', grupo: 'm3', peso: 7 });
-  cols.push({ ch: 'simples', peso: 9 }, { ch: 'reinf', peso: 7 }, { ch: 'pgdas', peso: 8 }, { ch: 'sint', peso: 8 });
-  return gradeCols(cols);
+  if (moduloAtivo('pres')) cols.push({ ch: 'aliqs', grupo: 'm3', peso: ALIQ });
+  cols.push({ ch: 'simples', peso: VALOR }, { ch: 'reinf', peso: 7 }, { ch: 'pgdas', peso: 9.8 }, { ch: 'sint', peso: 9.8 });
+  return gradeCols(cols, 10);
 }
 // Tabela de histórico para um trecho da janela (linhas dadas, com o índice
 // `ini` na janela — os valores dos extras são indexados na janela).
@@ -877,7 +900,7 @@ function colunasSimples(ctx) {
 const tabelaHtml = (linhas, ctx, ini, comCab) => {
   const cols = colunasSimples(ctx);
   const cab = comCab === false ? '' : cabecalhoSimples(cols, ctx);
-  return `<table>${colgroupHtml(cols)}${cab}
+  return `<table class="simples-hist" style="min-width:${cols.minW}px">${colgroupHtml(cols)}${cab}
   ${linhas.map((l, i) => linhaTab(l, ini + i, ctx, cols)).join('')}</table>`;
 };
 // Contexto do histórico (janela inteira — os dois trechos usam as mesmas
@@ -937,7 +960,7 @@ function celulaFormSimples(ch) {
 // (data-col marca a coluna de cada célula, para conferência).
 const formGridSimplesHtml = () => {
   const cols = colunasSimples(ctxHistSimples());
-  return `<div class="form-grid" style="grid-template-columns:${gradeStyle(cols)}">${cols.map(c => `<div class="fg-cel${c.grupo ? ' fg-' + c.grupo : ''}" data-col="${esc(c.ch)}">${celulaFormSimples(c.ch)}</div>`).join('')}</div>`;
+  return `<div class="form-grid simples-grid" style="grid-template-columns:${gradeStyle(cols)};min-width:${cols.minW}px">${cols.map(c => `<div class="fg-cel${c.grupo ? ' fg-' + c.grupo : ''}" data-col="${esc(c.ch)}">${celulaFormSimples(c.ch)}</div>`).join('')}</div>`;
 };
 
 // Texto das observações como aparece no editor.
@@ -1022,7 +1045,7 @@ function renderEmpresa() {
     <div class="painel central" id="painelForm"><div class="cab"><span id="st" class="st"></span></div>
       ${formGridSimplesHtml()}</div>
     <div class="painel" id="tabDepois">${tabelaDepoisHtml()}</div>
-    <div class="painel"><div class="cab"><b>Observações</b><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label><label class="cidade-lab">Procuração: <input type="text" id="procuracaoInp" value="${esc(E.procuracao || '')}" placeholder="—" autocomplete="off"></label></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
+    <div class="painel"><div class="cab"><b>Observações</b><div class="lado-dir"><label class="cidade-lab">Cidade: <input type="text" id="cidadeInp" value="${esc(E.cidade || '')}" placeholder="—" autocomplete="off"></label><label class="cidade-lab">Procuração: <input type="text" id="procuracaoInp" value="${esc(E.procuracao || '')}" placeholder="—" autocomplete="off"></label></div></div><div id="obsBox" style="margin-top:8px">${obsHtml(false)}</div></div>`;
   ligarSeletor();
   ligarObs();
   ligarCidade();
