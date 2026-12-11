@@ -65,9 +65,11 @@
   table { border-collapse:collapse; width:100%; font-size:12px; table-layout:fixed; }
   th { text-align:left; font-weight:600; color:#5c6e6a; padding:4px 8px; border-bottom:1px solid var(--linha); white-space:nowrap; }
   th.g { text-align:center; font-weight:800; }
-  /* Grupos do Simples: m1 azul (NF-e), m2 verde (CTE / Recibo), m3 bege
-     (NFS-e). As células ganham só um matiz leve — o cinza do mês
-     concluído (tr.feito) vence o matiz. */
+  /* Grupos coloridos da página da empresa: m1 azul (NF-e), m2 verde
+     (CTE / Recibo, só no Simples), m3 bege (NFS-e). No Presumido,
+     entrada/saída/NFC-e são m1 e tomados/prestados são m3; calculados
+     e status ficam sem cor. As células ganham só um matiz leve — o
+     cinza do mês concluído (tr.feito) vence o matiz. */
   th.m1 { background:#d9e6f7; color:#1e3a5f; }
   th.m2 { background:#d9efd9; color:#1e5c2e; }
   th.m3 { background:#f1e4c3; color:#6b5320; }
@@ -882,7 +884,7 @@ function rotuloColSimples(ch, ctx) {
   if (ch === 'sint') return 'Sintegra';
   return '';
 }
-// Rótulo do grupo de colunas do Simples no cabeçalho da tabela.
+// Rótulo do grupo de colunas no cabeçalho da tabela (Simples e Presumido).
 const ROTULO_GRUPO = { m1: 'NF-e + NFC-e', m2: 'CTE / Recibo', m3: 'NFS-e' };
 function cabecalhoSimples(cols, ctx) {
   let r1 = '', r2 = '';
@@ -1268,7 +1270,10 @@ function renderEmpresa() {
 /* ---------- Página 2b: Empresa do Presumido ————— */
 // Colunas do Presumido (16, fixas), na mesma ordem da tabela: Mês,
 // Entradas, Saídas, NFC-e, Tomados, Prestados, Icms, Ibs, Cbs, IR, CSLL,
-// DIME, SPED, EFD, IR/CSLL, MIT. Larguras na mesma escala do Simples
+// DIME, SPED, EFD, IR/CSLL, MIT. As cores seguem os grupos do Simples:
+// NF-e (entrada, saída e NFC-e) azul (m1) e NFS-e (tomados e prestados)
+// bege (m3); calculados (Icms/Ibs/Cbs/IR/CSLL) e os 5 status ficam sem
+// cor de módulo. Larguras na mesma escala do Simples
 // (peso × 10 = largura mínima em px): os 5 campos finais de status têm
 // a largura da maior palavra de status, "ZERADO" — 100px = padding da
 // célula (6) + círculo (25) + respiro (3) + campo de 66px ("ZERADO" a
@@ -1281,8 +1286,8 @@ function renderEmpresa() {
 function colunasPres() {
   const VALOR = 6.06, STATUS = 10;
   const todas = [
-    { ch: 'mes', peso: 9.8 }, { ch: 'ent', peso: VALOR }, { ch: 'sai', peso: VALOR },
-    { ch: 'nfce', peso: VALOR }, { ch: 'tom', peso: VALOR }, { ch: 'pres', peso: VALOR },
+    { ch: 'mes', peso: 9.8 }, { ch: 'ent', grupo: 'm1', peso: VALOR }, { ch: 'sai', grupo: 'm1', peso: VALOR },
+    { ch: 'nfce', grupo: 'm1', peso: VALOR }, { ch: 'tom', grupo: 'm3', peso: VALOR }, { ch: 'pres', grupo: 'm3', peso: VALOR },
     { ch: 'icms', peso: VALOR }, { ch: 'ibs', peso: VALOR }, { ch: 'cbs', peso: VALOR },
     { ch: 'ir', peso: VALOR }, { ch: 'csll', peso: VALOR },
     { ch: 'dime', peso: STATUS }, { ch: 'sped', peso: STATUS }, { ch: 'efd', peso: STATUS },
@@ -1292,10 +1297,39 @@ function colunasPres() {
   return gradeCols(lista, 10);
 }
 const ROTULO_PRES = { mes: 'Mês', ent: 'Entradas', sai: 'Saídas', nfce: 'NFC-e', tom: 'Tomados', pres: 'Prestados', icms: 'Icms', ibs: 'Ibs', cbs: 'Cbs', ir: 'IR', csll: 'CSLL', dime: 'DIME', sped: 'SPED', efd: 'EFD', ircsll: 'IR/CSLL', mit: 'MIT' };
+// Grupo colorido de uma coluna do Presumido, igual ao Simples: NF-e
+// azul (m1), NFS-e bege (m3), calculados e status sem cor.
+const grupoColPres = ch => (ch === 'ent' || ch === 'sai' || ch === 'nfce') ? 'm1'
+  : ((ch === 'tom' || ch === 'pres') ? 'm3' : '');
 function celulaTabPres(ch, l) {
-  if (ch === 'mes') return `<td>${l.ano} ${MESES[l.mes]}</td>`;
-  if (ch === 'dime' || ch === 'sped' || ch === 'efd' || ch === 'ircsll' || ch === 'mit') return `<td>${pill(l[ch])}</td>`;
-  return `<td>${dinheiro(l[ch])}</td>`;
+  const g = grupoColPres(ch);
+  const td = inner => `<td${g ? ` class="${g}"` : ''}>${inner}</td>`;
+  if (ch === 'mes') return td(`${l.ano} ${MESES[l.mes]}`);
+  if (ch === 'dime' || ch === 'sped' || ch === 'efd' || ch === 'ircsll' || ch === 'mit') return td(pill(l[ch]));
+  return td(dinheiro(l[ch]));
+}
+// Cabeçalho da tabela de cima do Presumido, igual ao do Simples: linha
+// de grupo com colspan (NF-e + NFC-e azul, NFS-e bege) e, embaixo, o
+// rótulo de cada coluna do grupo; as colunas sem grupo ocupam as duas
+// linhas (rowspan). Com módulos desligados, o colspan acompanha as
+// colunas que restaram.
+function cabecalhoPres(cols) {
+  let r1 = '', r2 = '';
+  let i = 0;
+  while (i < cols.length) {
+    const g = cols[i].grupo;
+    if (g === 'm1' || g === 'm3') {
+      let j = i;
+      while (j < cols.length && cols[j].grupo === g) j++;
+      r1 += `<th colspan="${j - i}" class="g ${g}">${ROTULO_GRUPO[g]}</th>`;
+      for (let k = i; k < j; k++) r2 += `<th class="g ${g}">${ROTULO_PRES[cols[k].ch]}</th>`;
+      i = j;
+    } else {
+      r1 += `<th rowspan="2">${ROTULO_PRES[cols[i].ch]}</th>`;
+      i++;
+    }
+  }
+  return r2 ? `<tr>${r1}</tr><tr>${r2}</tr>` : `<tr>${r1}</tr>`;
 }
 // Tabela de histórico do Presumido para um trecho da janela. O mês
 // selecionado não entra aqui: ele é o formulário, no meio do conjunto.
@@ -1304,8 +1338,7 @@ function celulaTabPres(ch, l) {
 // é o mesmo).
 const tabelaPresHtml = (linhas, comCab) => {
   const cols = colunasPres();
-  return `<table class="pres-hist" style="min-width:${cols.minW}px">${colgroupHtml(cols)}${comCab === false ? '' : `
-  <tr>${cols.map(c => `<th>${ROTULO_PRES[c.ch]}</th>`).join('')}</tr>`}
+  return `<table class="pres-hist" style="min-width:${cols.minW}px">${colgroupHtml(cols)}${comCab === false ? '' : cabecalhoPres(cols)}
   ${linhas.map(l => {
     // Mês concluído (os 5 status preenchidos): linha cinza claro,
     // inclusive a do mês atual — vale X e FEITO.
@@ -1343,7 +1376,7 @@ function celulaFormPres(ch) {
 }
 const formGridPresHtml = () => {
   const cols = colunasPres();
-  return `<div class="form-grid pres-grid" style="grid-template-columns:${gradeStyle(cols)};min-width:${cols.minW}px">${cols.map(c => `<div class="fg-cel" data-col="${esc(c.ch)}">${celulaFormPres(c.ch)}</div>`).join('')}</div>`;
+  return `<div class="form-grid pres-grid" style="grid-template-columns:${gradeStyle(cols)};min-width:${cols.minW}px">${cols.map(c => `<div class="fg-cel${c.grupo ? ' fg-' + c.grupo : ''}" data-col="${esc(c.ch)}">${celulaFormPres(c.ch)}</div>`).join('')}</div>`;
 };
 
 function renderEmpresaPres() {
