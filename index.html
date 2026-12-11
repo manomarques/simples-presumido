@@ -22,6 +22,7 @@
   .contadores { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
   .contadores div { background:rgba(255,255,255,.12); padding:5px 12px; border-radius:8px; font-size:12px; }
   .contadores b { font-size:16px; margin-right:3px; }
+  #atualizado { font-size:11px; opacity:.75; white-space:nowrap; }
   #tela { flex:1; min-height:0; padding:8px 12px; overflow:auto; }
   #tela.geral { display:flex; flex-direction:column; overflow:hidden; }
 
@@ -239,6 +240,7 @@
   <div class="abas" id="filtro"><button id="fTodos" class="on">Todos</button><button id="fPend">Não concluídos</button><button id="fPrio" title="Marcar empresas prioritárias">★ Prioridade</button></div>
   <button class="nova" id="nova">+ Nova empresa</button>
   <div class="contadores" id="contadores"></div>
+  <span id="atualizado" title="O Geral se atualiza sozinho a cada 20 segundos"></span>
 </header>
 <main id="tela">Carregando…</main>
 <div id="modal"></div>
@@ -384,18 +386,38 @@ function ir(p) {
   if (pagina === 'empresa' && !sair()) return;
   pagina = p;
   const d = p === 'geral' ? '' : 'none';
-  $('filtro').style.display = d; $('nova').style.display = d;
+  $('filtro').style.display = d; $('nova').style.display = d; $('atualizado').style.display = d;
   $('aGeral').className = p === 'geral' ? 'on' : '';
   $('aEmp').className = p === 'empresa' ? 'on' : '';
   if (p === 'empresa' && aba && (!E || E.aba !== aba)) { abrirEmpresa(aba); return; }
   render();
 }
 function carregar() {
-  google.script.run.withSuccessHandler(d => { Draw = d; setD(); }).withFailureHandler(erro).getGeral();
+  google.script.run.withSuccessHandler(d => { Draw = d; ultimoGeral = JSON.stringify(d); marcarAtualizado(); setD(); }).withFailureHandler(erro).getGeral();
 }
 // D.empresas é sempre a lista do regime atual; Draw guarda os dois regimes.
 function setD() { D = { ano: Draw.ano, empresas: regime === 'simples' ? Draw.simples : Draw.presumido }; render(); }
 function syncD() { if (Draw) D.empresas = regime === 'simples' ? Draw.simples : Draw.presumido; }
+// Atualização automática do Geral (TV): a cada 20s busca os dados de
+// novo e, se mudaram, atualiza a lista sem recarregar a página — a
+// empresa finalizada some dos Não concluídos sozinha, sem F5. Só roda
+// no Geral (não atrapalha a edição na página da empresa) e mantém
+// filtro, regime e mês. Falha de rede é silenciosa: tenta no próximo ciclo.
+let ultimoGeral = '';
+function marcarAtualizado() {
+  const a = $('atualizado'); if (!a) return;
+  const h = new Date(), p = n => String(n).padStart(2, '0');
+  a.textContent = 'atualizado às ' + p(h.getHours()) + ':' + p(h.getMinutes()) + ':' + p(h.getSeconds());
+}
+setInterval(() => {
+  if (pagina !== 'geral' || !Draw) return;
+  google.script.run.withSuccessHandler(d => {
+    marcarAtualizado();
+    const s = JSON.stringify(d);
+    if (s === ultimoGeral) return;
+    ultimoGeral = s; Draw = d; syncD(); contadores(); renderGeral();
+  }).withFailureHandler(() => {}).getGeral();
+}, 20000);
 function setRegime(r) {
   if (r === regime) return;
   if (!sair()) return;
@@ -405,7 +427,7 @@ function setRegime(r) {
   aba = ''; E = null; mudancasFn = null;
   pagina = 'geral';
   $('aGeral').className = 'on'; $('aEmp').className = '';
-  $('filtro').style.display = ''; $('nova').style.display = '';
+  $('filtro').style.display = ''; $('nova').style.display = ''; $('atualizado').style.display = '';
   setD();
 }
 function contadores() {
@@ -551,7 +573,7 @@ function abrirNova() {
     google.script.run.withSuccessHandler(r => {
       $('modal').className = '';
       google.script.run.withSuccessHandler(dd => {
-        Draw = dd;
+        Draw = dd; ultimoGeral = JSON.stringify(dd);
         if (r.regime !== regime) { regime = r.regime; $('rSimples').className = regime === 'simples' ? 'on' : ''; $('rPres').className = regime === 'presumido' ? 'on' : ''; }
         aba = r.cod; E = null; setD(); ir('empresa'); aviso('Empresa criada');
       }).getGeral();
@@ -1220,7 +1242,7 @@ function renderEmpresa() {
         }).getEmpresa(abaS, regime);
         status();
       }
-      google.script.run.withSuccessHandler(d => { Draw = d; syncD(); contadores(); }).getGeral();
+      google.script.run.withSuccessHandler(d => { Draw = d; ultimoGeral = JSON.stringify(d); syncD(); contadores(); }).getGeral();
       if (fila) { fila = false; salvar(); }
     }).withFailureHandler(e => { salvando = false; fila = false; if (pagina === 'empresa') status(); erro(e); }).salvarMes(abaS, mesS, dados);
   };
@@ -1472,7 +1494,7 @@ function renderEmpresaPres() {
         }).getEmpresa(abaS, regime);
         status();
       }
-      google.script.run.withSuccessHandler(d => { Draw = d; syncD(); contadores(); }).getGeral();
+      google.script.run.withSuccessHandler(d => { Draw = d; ultimoGeral = JSON.stringify(d); syncD(); contadores(); }).getGeral();
       if (fila) { fila = false; salvar(); }
     }).withFailureHandler(e => { salvando = false; fila = false; if (pagina === 'empresa') status(); erro(e); }).salvarMesPresumido(abaS, mesS, dados);
   };
