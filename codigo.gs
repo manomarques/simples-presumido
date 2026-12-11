@@ -644,18 +644,32 @@ function salvarMes(cod, mes, dados) {
 
     // Simples = soma de cada componente de valor × sua alíquota:
     // saída SEM SUB + saída COM SUB + NFC-e + CTE + prestador NFS-e.
+    // A NFC-e usa a alíquota da saída (é uma alíquota só — a coluna L
+    // não é lida nem gravada). A alíquota do CTE é a guardada na coluna
+    // N, mesmo quando a coluna está escondida na tela (só aparece
+    // quando difere da saída: 74, 76 e 182); alíquota legada gravada
+    // como texto ("11,80%" na 145) é interpretada sem ser alterada.
     // (texto como "X" vale 0 e não entra na soma; módulo desativado na
     // config também entra como 0)
     const r = sh.getRange(linha, 1, 1, 21).getValues()[0];
     const n = x => typeof x === 'number' ? x : 0;
     const g = c => n(r[c - 1]);
-    const termo = (col, aliqCol) => g(col) * (aliqCol ? n(r[aliqCol - 1]) : 0);
+    const aliqCelula = c => {
+      const x = r[c - 1];
+      if (typeof x === 'number') return x;
+      if (typeof x === 'string' && /%\s*$/.test(x.trim())) {
+        const v = numBR_(x) / 100;
+        return isNaN(v) ? 0 : v;
+      }
+      return 0;
+    };
+    const termo = (col, aliqCol) => g(col) * (aliqCol ? aliqCelula(aliqCol) : 0);
     // Módulo desativado na config entra como 0 — resolvido por campo
     // (a config bruta é por grupo: m1/m2/m3).
     const mod = cfgMod ? resolverModulos_('simples', cfgMod, null) : null;
     const tm = (ch, col, aliqCol) => (!mod || mod[ch] !== false) ? termo(col, aliqCol) : 0;
     const simples = Math.round((tm('sai', S.sai, S.aliq) + tm('sai2', S.sai2, S.aliqSai2)
-      + tm('nfce', S.nfce, S.aliqNfce) + tm('cte', S.cte, S.aliqCte)
+      + tm('nfce', S.nfce, S.aliq) + tm('cte', S.cte, S.aliqCte)
       + tm('pres', S.pres, S.aliqS)) * 100) / 100;
     if (formulas[S.simples - 1]) { pulados.push(sh.getRange(linha, S.simples).getA1Notation()); puladosCampos.push('simples'); }
     else sh.getRange(linha, S.simples).setValue(simples);

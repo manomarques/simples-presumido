@@ -250,7 +250,7 @@ const IDS_PRES = { ent:'pfent', sai:'pfsai', nfce:'pfnfce', tom:'pftom', pres:'p
 // mostra a prévia nas células #calcIcms/#calcIbs/#calcCbs do formulário central.
 // (os 5 status usam id 'f…' porque o ck() monta o campo como 'f'+chave —
 // igual a pgdas/sint no Simples — senão o mudancas() não os enxergaria)
-const ROTULOS = { ent:'Entradas', sai:'Saídas', nfce:'NFC-e', cte:'CTE / Recibo', aliq:'Alíquota', aliqnfce:'Alíquota NFC-e', aliqcte:'Alíquota CTE', tom:'Tomador', pres:'Prestador', aliqs:'Alíquota NFS-e', reinf:'REINF', pgdas:'PGDAS', sint:'Sintegra', icms:'Icms', ibs:'Ibs', cbs:'Cbs', ir:'IR', csll:'CSLL', dime:'DIME', sped:'SPED', efd:'EFD', ircsll:'IR/CSLL', mit:'MIT' };
+const ROTULOS = { ent:'Entradas', sai:'Saídas', nfce:'NFC-e', cte:'CTE / Recibo', aliq:'Alíquota', aliqcte:'Alíquota CTE', tom:'Tomador', pres:'Prestador', aliqs:'Alíquota NFS-e', reinf:'REINF', pgdas:'PGDAS', sint:'Sintegra', icms:'Icms', ibs:'Ibs', cbs:'Cbs', ir:'IR', csll:'CSLL', dime:'DIME', sped:'SPED', efd:'EFD', ircsll:'IR/CSLL', mit:'MIT' };
 const IDS = {}, ID2K = {}, ROTULO_CAMPO = {};
 // Troca o mapa de campos (o render de cada regime chama antes de montar o form).
 function resetIDS(map) { Object.keys(IDS).forEach(k => { delete ID2K[IDS[k]]; delete ROTULO_CAMPO[k]; delete IDS[k]; }); Object.keys(map).forEach(k => { IDS[k] = map[k]; ID2K[map[k]] = k; ROTULO_CAMPO[k] = ROTULOS[k] || k; }); }
@@ -713,15 +713,24 @@ function abrirModulos() {
 }
 function pill(v) { return vazio(v) ? '' : `<span class="chip">${esc(v)}</span>`; }
 // Módulos da 182: cada componente tem sua alíquota ao lado. A alíquota
-// do CTE/Recibo aparece SEMPRE que o módulo 2 está ligado (o módulo 2 é
-// "CTE + alíquota" — pedido do Mano; na 74/76 ela difere da alíquota da
-// saída na maioria dos meses e mesmo assim não aparecia). A alíquota de
-// um extra aparece quando o extra é 2ª saída/2º prestador, ou quando
+// do CTE/Recibo só ganha coluna/campo próprio quando difere da alíquota
+// da saída (pedido do Mano: na prática, 74, 76 e 182 — nesta última são
+// 4 alíquotas: SEM SUB, COM SUB, CTE e NFS-e). A comparação usa as
+// alíquotas numéricas do ano e do histórico; alíquota legada gravada
+// como texto (ex.: "11,80%" na 145) não abre a coluna, mas continua
+// valendo no cálculo (aliqDec), sem ser alterada ao salvar. A alíquota
+// de um extra aparece quando o extra é 2ª saída/2º prestador, ou quando
 // sua alíquota difere da alíquota da saída (MAQ. na 101 usa a mesma,
 // então não aparece).
-// Alíquota do NFC-e só ganha coluna/campo próprio quando difere da
-// alíquota da saída em algum mês (no padrão são iguais).
-const difAliqNfce = () => (E.meses || []).some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
+// A NFC-e NÃO tem coluna/campo de alíquota próprio: é uma alíquota só,
+// a da saída (na 132 também — pedido do Mano). A coluna L da planilha
+// fica como está, sem ser lida nem gravada pela tela.
+const aliqDec = v => typeof v === 'number' ? v
+  : (typeof v === 'string' && /%\s*$/.test(v.trim()) ? num(v) / 100 : null);
+const difAliqCte = () => moduloAtivo('cte') && [...(E.meses || []), ...(E.historico || [])].some(l => {
+  const a = l.aliqCte != null ? l.aliqCte : l.aliqcte;
+  return typeof a === 'number' && typeof l.aliq === 'number' && Math.abs(a - l.aliq) > 1e-12;
+});
 const mostraAliqEx = x => x.chave !== 'extra' || (x.aliqVal || []).some((v, i) => (v || 0) !== ((E.meses[i] || {}).aliq || 0));
 // NFC-e só aparece quando a empresa tem (coluna própria ou aba auxiliar);
 // sem ela, some o módulo do formulário e a coluna da tabela (ex.: 182).
@@ -790,13 +799,16 @@ function extrasTab(linhas) {
 // null): valores antigos só na NFC-e não trazem a coluna de volta
 // (ex.: 82, só prestadora de serviço).
 const mostraAliqExTab = (x, linhas) => x.chave !== 'extra' || linhas.some(l => (l.aliqSai2 || 0) !== (l.aliq || 0));
-const difAliqNfceTab = linhas => moduloAtivo('nfce') && linhas.some(l => l.aliqnfce != null && (l.aliqnfce || 0) !== (l.aliq || 0));
+// A coluna da alíquota do CTE usa o mesmo critério do formulário
+// (difAliqCte, ano + histórico), para tabela e formulário nunca
+// discordarem sobre a coluna existir.
+const difAliqCteTab = () => difAliqCte();
 const temNfceTab = linhas => temNfce() || (!E.temConfig && varianteM1() !== null && temValorWin(linhas.map(l => l.nfce)));
 // Grupo de uma coluna da grade (para o matiz leve das células da tabela
 // de histórico — a de cima e a de baixo, sem cabeçalho). O cinza do mês
 // concluído (tr.feito) vence o matiz.
 function grupoColSimples(ch, ctx) {
-  if (ch === 'ent' || ch === 'sai' || ch === 'aliq' || ch === 'nfce' || ch === 'aliqnfce') return 'm1';
+  if (ch === 'ent' || ch === 'sai' || ch === 'aliq' || ch === 'nfce') return 'm1';
   if (ch === 'cte' || ch === 'aliqcte') return 'm2';
   if (ch === 'tom' || ch === 'pres' || ch === 'aliqs') return 'm3';
   if (ch.indexOf('ex:') === 0 || ch.indexOf('exaliq:') === 0) {
@@ -820,7 +832,6 @@ function celulaTabSimples(ch, l, i, ctx) {
   if (ch.indexOf('ex:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(3)); return td(m(x ? x.valores[i] : '')); }
   if (ch.indexOf('exaliq:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(7)); return td(pct(x ? x.aliqVal[i] : '')); }
   if (ch === 'nfce') return td(m(l.nfce));
-  if (ch === 'aliqnfce') return td(pct(l.aliqnfce));
   if (ch === 'cte') return td(m(l.cte));
   // O histórico (backend) traz a alíquota do CTE como aliqCte; o
   // fallback sem histórico usa E.meses, onde a chave é aliqcte.
@@ -852,7 +863,6 @@ function rotuloColSimples(ch, ctx) {
   if (ch.indexOf('ex:') === 0) { const x = (ctx.ex || []).find(y => y.chave === ch.slice(3)); return x ? esc(x.rotulo) : ''; }
   if (ch.indexOf('exaliq:') === 0) return 'Alíq.';
   if (ch === 'nfce') return 'Saída NFC-e';
-  if (ch === 'aliqnfce') return 'Alíq. NFC-e';
   if (ch === 'cte') return 'CTE / Recibo';
   if (ch === 'aliqcte') return 'Alíq.';
   if (ch === 'tom') return 'Tomador';
@@ -888,7 +898,7 @@ function cabecalhoSimples(cols, ctx) {
 // formulário central e a tabela de baixo usam a MESMA grade — cada coluna
 // tem um peso e o percentual é o peso sobre o total. Assim cada campo do
 // formulário fica verticalmente alinhado sob a sua coluna do título
-// superior, mesmo quando as colunas variam (COM SUB, alíquota de NFC-e
+// superior, mesmo quando as colunas variam (COM SUB, alíquota do CTE
 // só quando difere). O zoom é só tamanho: a grade é a mesma.
 function gradeCols(cols, escala) {
   const tot = cols.reduce((s, c) => s + c.peso, 0);
@@ -903,9 +913,11 @@ function gradeCols(cols, escala) {
 const colgroupHtml = cols => `<colgroup>${cols.map(c => `<col style="width:${c.pct}%">`).join('')}</colgroup>`;
 const gradeStyle = cols => cols.map(c => c.pct + '%').join(' ');
 // Colunas do Simples, na mesma ordem das células da tabela (linhaTab):
-// Mês, Entradas, Saídas, Alíq., extras NF-e, NFC-e, Alíq. NFC-e, CTE,
-// Alíq. CTE, Tomador, Prestador, extras NFS-e, Alíq. NFS-e, Simples,
-// REINF, PGDAS, Sintegra. Módulo desativado na config some da grade
+// Mês, Entradas, Saídas, Alíq., extras NF-e, NFC-e (sem alíquota
+// própria — é uma alíquota só, a da saída), CTE, Alíq. CTE (só quando
+// difere da alíquota da saída), Tomador, Prestador, extras NFS-e,
+// Alíq. NFS-e, Simples, REINF, PGDAS, Sintegra. Módulo desativado na
+// config some da grade
 // (tabela e formulário); a alíquota acompanha o seu módulo. Os grupos
 // são os 3 módulos: m1 (NF-e, azul), m2 (CTE, verde), m3 (NFS-e, bege).
 // Larguras (peso × 10 = largura mínima em px), medidas na Manrope:
@@ -933,10 +945,10 @@ function colunasSimples(ctx) {
     if (mostraAliqExTab(x, ctx.win)) cols.push({ ch: 'exaliq:' + x.chave, grupo: 'm1', peso: ALIQ });
   });
   if (ctx.nfce) cols.push({ ch: 'nfce', grupo: 'm1', peso: VALOR });
-  if (ctx.nfce && ctx.aliqNfce) cols.push({ ch: 'aliqnfce', grupo: 'm1', peso: ALIQ });
-  // Módulo 2 ligado: CTE e sua alíquota sempre juntos (o módulo 2 é
-  // "CTE + alíquota"), mesmo quando a alíquota é igual à da saída.
-  if (moduloAtivo('cte')) cols.push({ ch: 'cte', grupo: 'm2', peso: VALOR }, { ch: 'aliqcte', grupo: 'm2', peso: ALIQ });
+  if (moduloAtivo('cte')) cols.push({ ch: 'cte', grupo: 'm2', peso: VALOR });
+  // Alíquota do CTE só ganha coluna quando difere da alíquota da saída
+  // (74, 76 e 182 nos dados atuais).
+  if (ctx.aliqCte) cols.push({ ch: 'aliqcte', grupo: 'm2', peso: ALIQ });
   if (moduloAtivo('tom')) cols.push({ ch: 'tom', grupo: 'm3', peso: VALOR });
   if (moduloAtivo('pres')) cols.push({ ch: 'pres', grupo: 'm3', peso: VALOR });
   (ctx.ex || []).filter(x => x.grupo === 'nfs').forEach(x => {
@@ -963,7 +975,7 @@ const tabelaHtml = (linhas, ctx, ini, comCab) => {
 // colunas) e os dois trechos: 5 meses antes e 6 meses depois do selecionado.
 const ctxHistSimples = () => {
   const win = mesesJanela();
-  return { win: win, ex: extrasTab(win), nfce: temNfceTab(win), aliqNfce: difAliqNfceTab(win) };
+  return { win: win, ex: extrasTab(win), nfce: temNfceTab(win), aliqCte: difAliqCteTab() };
 };
 const tabelaAntesHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(0, 5), c, 0, true); };
 const tabelaDepoisHtml = () => { const c = ctxHistSimples(); return tabelaHtml(c.win.slice(6), c, 6, false); };
@@ -1000,9 +1012,8 @@ function celulaFormSimples(ch) {
     return fi >= 0 && IDS['exaliq' + fi] ? cp('fexaliq' + fi, 'Alíquota %') : '';
   }
   if (ch === 'nfce') return temNfce() ? cp('fnfce', 'Saída') : '';
-  if (ch === 'aliqnfce') return (temNfce() && difAliqNfce()) ? cp('faliqnfce', '%') : '';
   if (ch === 'cte') return cp('fcte', 'Valor');
-  if (ch === 'aliqcte') return cp('faliqcte', '%');
+  if (ch === 'aliqcte') return difAliqCte() ? cp('faliqcte', '%') : '';
   if (ch === 'tom') return cp('ftom', 'Tomador');
   if (ch === 'pres') return cp('fpres', 'Prestador');
   if (ch === 'aliqs') return cp('faliqs', '%');
@@ -1087,11 +1098,10 @@ function renderEmpresa() {
   // do ID2K para desativar campos de colunas só com X.
   resetIDS(IDS_SIMPLES);
   (E.extras || []).forEach((x, i) => { IDS['ex' + i] = 'fex' + i; ID2K['fex' + i] = 'ex' + i; ROTULO_CAMPO['ex' + i] = x.rotulo; if (mostraAliqEx(x)) { IDS['exaliq' + i] = 'fexaliq' + i; ID2K['fexaliq' + i] = 'exaliq' + i; ROTULO_CAMPO['exaliq' + i] = 'Alíquota ' + x.rotulo; } });
-  if (moduloAtivo('cte')) { IDS['aliqcte'] = 'faliqcte'; ID2K['faliqcte'] = 'aliqcte'; ROTULO_CAMPO['aliqcte'] = 'Alíquota CTE'; }
-  if (difAliqNfce()) { IDS['aliqnfce'] = 'faliqnfce'; ID2K['faliqnfce'] = 'aliqnfce'; ROTULO_CAMPO['aliqnfce'] = 'Alíquota NFC-e'; }
+  if (difAliqCte()) { IDS['aliqcte'] = 'faliqcte'; ID2K['faliqcte'] = 'aliqcte'; ROTULO_CAMPO['aliqcte'] = 'Alíquota CTE'; }
   // Módulos desativados saem do IDS: não são lidos nem salvos (o cálculo
   // os trata como 0, como o X).
-  const MODULO_CAMPO = { ent: ['ent'], sai: ['sai', 'aliq'], sai2: ['ex0', 'exaliq0'], nfce: ['nfce', 'aliqnfce'], cte: ['cte', 'aliqcte'], tom: ['tom'], pres: ['pres', 'aliqs'] };
+  const MODULO_CAMPO = { ent: ['ent'], sai: ['sai', 'aliq'], sai2: ['ex0', 'exaliq0'], nfce: ['nfce'], cte: ['cte', 'aliqcte'], tom: ['tom'], pres: ['pres', 'aliqs'] };
   Object.keys(MODULO_CAMPO).forEach(m => {
     if (moduloAtivo(m)) return;
     MODULO_CAMPO[m].forEach(k => { if (IDS[k]) { delete ID2K[IDS[k]]; delete ROTULO_CAMPO[k]; delete IDS[k]; } });
@@ -1108,11 +1118,13 @@ function renderEmpresa() {
 
   const l = E.meses[mes];
   // 2ª saída e 2º prestador agora têm campo próprio (como os extras NF-e);
-  // a alíquota do CTE/Recibo tem campo próprio sempre que o módulo 2
-  // está ligado (na 74, 76 e 182 ela difere da alíquota da saída).
+  // a alíquota do CTE/Recibo só tem campo próprio quando difere da
+  // alíquota da saída (74, 76 e 182). Escondida, a alíquota guardada
+  // continua valendo no cálculo — inclusive legada como texto
+  // ("11,80%" na 145), que aliqDec interpreta sem alterar a planilha.
   const extraSimples = typeof l.extra === 'number' ? l.extra : 0;
-  const aliqCteDec = typeof l.aliqcte === 'number' ? l.aliqcte : null;
-  const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint), aliqcte:pF(l.aliqcte), aliqnfce:pF(l.aliqnfce) };
+  const aliqCteDec = aliqDec(l.aliqcte);
+  const ini = { ent:mF(l.ent), sai:mF(l.sai), nfce:mF(E.nfce[mes]), cte:mF(l.cte), aliq:pF(l.aliq), tom:mF(l.tom), pres:mF(l.pres), aliqs:pF(l.aliqs), reinf:mF(l.reinf), pgdas:mF(l.pgdas), sint:mF(l.sint), aliqcte:pF(l.aliqcte) };
   (E.extras || []).forEach((x, i) => { ini['ex' + i] = mF(x.valores[mes]); if (mostraAliqEx(x)) ini['exaliq' + i] = pF(x.aliqVal[mes]); });
   Object.keys(IDS).forEach(k => { const el = $(IDS[k]); if (el) el.value = ini[k]; });
 
@@ -1159,7 +1171,7 @@ function renderEmpresa() {
     // o campo tem um número válido (vazio ou X não apagam nada).
     const ehPct = s => { s = String(s == null ? '' : s).replace(/[R$\s%]/g, ''); if (!s) return false; const n = s.indexOf(',') >= 0 ? Number(s.replace(/\./g, '').replace(',', '.')) : Number(s); return !isNaN(n); };
     Object.keys(IDS).forEach(k => {
-      if (k === 'aliq' || k === 'aliqs' || k === 'aliqcte' || k === 'aliqnfce' || k.indexOf('exaliq') === 0) {
+      if (k === 'aliq' || k === 'aliqs' || k === 'aliqcte' || k.indexOf('exaliq') === 0) {
         const el = $(IDS[k]);
         if (el && ehPct(el.value)) dados[k] = el.value;
       }
@@ -1196,12 +1208,14 @@ function renderEmpresa() {
 
   const calc = () => {
     const v = id => { const el = $(id); return el ? num(el.value) : 0; };
-    // Alíquota do CTE: usa o campo quando ele existe, senão o valor da
-    // planilha; sem coluna de CTE, vale a alíquota da saída.
+    // Alíquota do CTE: usa o campo quando ele existe (só quando difere
+    // da saída), senão o valor guardado na planilha — escondida, ela
+    // não muda o cálculo sem o Mano ver; sem valor guardado, vale a
+    // alíquota da saída.
     const aliqCte = $('faliqcte') ? v('faliqcte') / 100 : (aliqCteDec != null ? aliqCteDec : v('faliq') / 100);
-    // Alíquota do NFC-e: usa o campo quando ele existe, senão o valor da
-    // planilha; sem coluna própria, vale a alíquota da saída.
-    const aliqNfce = $('faliqnfce') ? v('faliqnfce') / 100 : (typeof l.aliqnfce === 'number' ? l.aliqnfce : v('faliq') / 100);
+    // NFC-e é uma alíquota só: a da saída, visível no formulário. A
+    // coluna L da planilha não é lida nem gravada pela tela.
+    const aliqNfce = v('faliq') / 100;
     // Extras usam o valor atual do campo × sua alíquota do mês — a do
     // campo quando existe, senão a da planilha; sem os dados novos do
     // backend, vale o extra já somado no carregamento.
